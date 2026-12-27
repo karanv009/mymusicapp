@@ -56,7 +56,7 @@ Future<void> main() async {
     home: home,
     search: search,
     child: MaterialApp(
-      title: 'Velvet • UI preview',
+      title: 'Khayaal • UI preview',
       theme: AppTheme.darkTheme,
       debugShowCheckedModeBanner: false,
       home: const MainShell(),

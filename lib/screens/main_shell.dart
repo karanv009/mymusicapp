@@ -102,7 +102,7 @@ class _MainShellState extends State<MainShell> {
                     Expanded(child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('VELVET', style: TextStyle(
+                        const Text('KHAYAAL', style: TextStyle(
                           color: AppTheme.primarySoft, letterSpacing: 2.5,
                           fontSize: 11, fontWeight: FontWeight.w800)),
                         const SizedBox(height: 4),

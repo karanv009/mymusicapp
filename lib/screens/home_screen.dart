@@ -250,7 +250,7 @@ class HomeScreen extends StatelessWidget {
             id: 'feed_${title.toLowerCase().replaceAll(' ', '_')}',
             sourceId: 'local_view',
             title: title,
-            ownerName: 'Velvet Feed',
+            ownerName: 'Khayaal Feed',
             tracks: tracks,
             trackCount: tracks.length,
           ),

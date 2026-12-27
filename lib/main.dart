@@ -45,9 +45,9 @@ Future<void> main() async {
     builder: MusicAudioHandler.new,
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.example.music_app.channel.audio',
-      androidNotificationChannelName: 'Velvet Music Playback',
+      androidNotificationChannelName: 'Khayaal Music Playback',
       androidNotificationChannelDescription:
-          'Media playback controls for Velvet authorized audio sources',
+          'Media playback controls for Khayaal authorized audio sources',
       androidNotificationIcon: 'mipmap/ic_launcher',
       androidNotificationOngoing: true,
       androidStopForegroundOnPause: true,

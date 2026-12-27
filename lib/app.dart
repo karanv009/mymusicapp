@@ -37,7 +37,7 @@ class VelvetMusicApp extends StatelessWidget {
       home: homeController,
       search: searchController,
       child: MaterialApp(
-        title: 'Velvet',
+        title: 'Khayaal',
         debugShowCheckedModeBanner: false,
         themeMode: ThemeMode.dark,
         theme: AppTheme.darkTheme,

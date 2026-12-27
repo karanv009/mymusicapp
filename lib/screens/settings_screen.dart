@@ -11,7 +11,7 @@ class SettingsScreen extends StatelessWidget {
     final scope = AppScope.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Velvet Settings')),
+      appBar: AppBar(title: const Text('Khayaal Settings')),
       body: ListenableBuilder(
         listenable: scope.player,
         builder: (context, _) {
