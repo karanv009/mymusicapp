@@ -15,8 +15,8 @@ class KhayaalAbout extends StatelessWidget {
           height: 190, alignment: Alignment.center,
           decoration: const BoxDecoration(gradient: RadialGradient(
             radius: .75, colors: [Color(0xff344156), Color(0x00121416)])),
-          child: ClipRRect(borderRadius: BorderRadius.circular(38),
-            child: Image.asset('assets/stitch/halo.png', width: 156, height: 156))),
+          child: Image.asset('assets/stitch/header_dragon.png',
+            width: 156, height: 156, fit: BoxFit.contain, excludeFromSemantics: true)),
         const Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text('KHAYAAL',
           style: TextStyle(fontFamily: 'KhayaalSerif', fontSize: 31,
             letterSpacing: 9, color: AppTheme.textPrimary)))),

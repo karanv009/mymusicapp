@@ -72,7 +72,7 @@ class SettingsScreen extends StatelessWidget {
               Material(color: AppTheme.surface, borderRadius: BorderRadius.circular(18),
                 clipBehavior: Clip.antiAlias,
                 child: ListTile(
-                  leading: ClipOval(child: Image.asset('assets/stitch/halo.png', width: 38)),
+                  leading: Image.asset('assets/stitch/header_dragon.png', width: 38, height: 38, fit: BoxFit.contain, excludeFromSemantics: true),
                   title: const Text('About Khayaal'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.push(context, MaterialPageRoute<void>(

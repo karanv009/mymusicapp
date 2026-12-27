@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import '../services/voice_search.dart'
+    if (dart.library.js_interop) '../services/voice_search_web.dart';
 import 'package:flutter/material.dart';
 import '../controllers/app_scope.dart';
 import '../controllers/search_controller.dart';
@@ -41,8 +44,35 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
+    if (_listening) cancelVoice();
     _input.dispose();
     super.dispose();
+  }
+
+  bool _listening = false;
+
+  Future<void> _speak() async {
+    if (_listening) {
+      cancelVoice();
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final previous = _input.text;
+    setState(() => _listening = true);
+    try {
+      final words = (await listenOnce())?.trim() ?? '';
+      if (!mounted || words.isEmpty || _input.text != previous ||
+          ModalRoute.of(context)?.isCurrent != true) return;
+      _runQuickSearch(words);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Voice search failed. Check microphone access or type your search.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _listening = false);
+    }
   }
 
   void _runQuickSearch(String query) {
@@ -107,32 +137,40 @@ class _SearchScreenState extends State<SearchScreen> {
                     child: TextField(
                       controller: _input,
                       textInputAction: TextInputAction.search,
-                      onChanged: search.onQueryChanged,
+                      onChanged: (value) {
+                        if (_listening) cancelVoice();
+                        search.onQueryChanged(value);
+                      },
                       onSubmitted: (value) {
                         FocusScope.of(context).unfocus();
                         scope.library.rememberQuery(value);
                         search.search(value);
                       },
                       decoration: InputDecoration(
-                        hintText: 'Find a song or artist',
+                        hintText: _listening ? 'Listening…' : 'Find a song or artist',
                         prefixIcon: const Icon(
                           Icons.search_rounded,
                           color: AppTheme.textSecondary,
                         ),
-                        suffixIcon:
-                            _input.text.isNotEmpty || search.query.isNotEmpty
-                                ? IconButton(
-                                    onPressed: () {
-                                      _input.clear();
-                                      search.clear();
-                                    },
-                                    icon: const Icon(
-                                      Icons.close_rounded,
-                                      color: AppTheme.textMuted,
-                                    ),
-                                    tooltip: 'Clear search',
-                                  )
-                                : null,
+                        suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                          if (_input.text.isNotEmpty || search.query.isNotEmpty)
+                            IconButton(
+                              tooltip: 'Clear search',
+                              onPressed: () {
+                                if (_listening) cancelVoice();
+                                _input.clear();
+                                search.clear();
+                              },
+                              icon: const Icon(Icons.close_rounded, color: AppTheme.textMuted),
+                            ),
+                          if (kIsWeb || defaultTargetPlatform == TargetPlatform.android)
+                            IconButton(
+                              tooltip: _listening ? 'Stop listening' : 'Voice search',
+                              onPressed: _speak,
+                              icon: Icon(_listening ? Icons.stop_circle_rounded : Icons.mic_rounded,
+                                color: _listening ? AppTheme.error : AppTheme.primarySoft),
+                            ),
+                        ]),
                       ),
                     ),
                   ),

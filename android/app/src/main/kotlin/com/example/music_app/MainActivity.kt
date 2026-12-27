@@ -1,5 +1,6 @@
 package com.example.music_app
 
+import android.speech.RecognizerIntent
 import android.Manifest
 import android.content.Intent
 import android.provider.OpenableColumns
@@ -17,6 +18,8 @@ class MainActivity : AudioServiceActivity() {
     companion object {
         private const val REQUEST_POST_NOTIFICATIONS = 1001
     }
+
+    private var voiceReply: MethodChannel.Result? = null
 
     private var pendingAudio: MethodChannel.Result? = null
 
@@ -42,6 +45,15 @@ class MainActivity : AudioServiceActivity() {
 
     @Deprecated("Activity result bridge")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == 8413) {
+            val reply = voiceReply ?: return
+            voiceReply = null
+            val spoken = if (resultCode == RESULT_OK)
+                data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                    ?.firstOrNull { it.isNotBlank() } else null
+            reply.success(spoken)
+            return
+        }
         if (requestCode != 8412) {
             super.onActivityResult(requestCode, resultCode, data)
             return
@@ -76,6 +88,29 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+
+        MethodChannel(messenger, "khayaal/voice").setMethodCallHandler { call, reply ->
+            if (call.method != "listen") {
+                reply.notImplemented()
+            } else if (voiceReply != null) {
+                reply.error("busy", "Already listening", null)
+            } else {
+                voiceReply = reply
+                try {
+                    val speech = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a song or artist")
+                        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    }
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(speech, 8413)
+                } catch (_: Exception) {
+                    voiceReply = null
+                    reply.error("unavailable", "Voice recognition unavailable", null)
+                }
+            }
+        }
 
         MethodChannel(messenger, "velvet/local_audio").setMethodCallHandler { call, result ->
             when (call.method) {
