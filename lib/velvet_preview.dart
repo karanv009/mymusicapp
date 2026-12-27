@@ -32,7 +32,9 @@ Future<void> main() async {
   final library = LibraryController(storage, demo: true);
   final player = _PreviewPlayer();
   player.onStarted = library.rememberPlay;
-  await library.rememberPlay(_tracks[2]);
+  for (final track in _tracks.take(6).toList().reversed) {
+    await library.rememberPlay(track);
+  }
   final home = HomeController(
     sourceRegistry: registry,
     networkService: network,

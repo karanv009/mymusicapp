@@ -51,7 +51,10 @@ class ArtworkImage extends StatelessWidget {
       content = fallback;
     } else if (imageUrl!.startsWith('demo:')) {
       final seed = int.tryParse(imageUrl!.substring(5)) ?? 0;
-      content = CustomPaint(painter: _DemoCover(seed), child: const SizedBox.expand());
+      content = seed >= 1 && seed <= 6
+          ? Image.asset('assets/stitch/demo_$seed.jpg',
+              width: width, height: height, fit: fit)
+          : CustomPaint(painter: _DemoCover(seed), child: const SizedBox.expand());
     } else {
       content = CachedNetworkImage(
         imageUrl: imageUrl!,

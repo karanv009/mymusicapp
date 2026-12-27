@@ -8,7 +8,6 @@ import 'home_screen.dart';
 import 'library_screen.dart';
 import 'settings_screen.dart';
 import 'downloads_screen.dart';
-import '../core/utils/formatters.dart';
 import 'search_screen.dart';
 
 class MainShell extends StatefulWidget {
@@ -91,58 +90,61 @@ class _MainShellState extends State<MainShell> {
     return DefaultTabController(
       length: _screens.length,
       child: Scaffold(
-        body: DecoratedBox(
-          decoration: const BoxDecoration(gradient: AppTheme.heroGradient),
-          child: SafeArea(
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            const DecoratedBox(decoration: BoxDecoration(gradient: AppTheme.heroGradient)),
+            SafeArea(
             child: Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 12, 12, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                   child: Row(children: [
-                    Expanded(child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                    Image.asset('assets/stitch/header_dragon.png',
+                      width: 48, height: 58, fit: BoxFit.contain,
+                      excludeFromSemantics: true),
+                    const SizedBox(width: 12),
+                    Expanded(child: FittedBox(
+                      alignment: Alignment.center,
+                      fit: BoxFit.scaleDown,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
                         const Text('KHAYAAL', style: TextStyle(
-                          color: AppTheme.primarySoft, letterSpacing: 2.5,
-                          fontSize: 11, fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 4),
-                        Text(Formatters.greetingForHour(DateTime.now().hour),
-                          maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.headlineSmall),
-                      ],
+                          fontFamily: 'KhayaalSans', fontWeight: FontWeight.bold, fontSize: 13,
+                          letterSpacing: 2.5, color: AppTheme.textPrimary)),
+                      ]),
                     )),
-                    IconButton.filledTonal(
-                      tooltip: 'Search', icon: const Icon(Icons.search_rounded),
-                      style: IconButton.styleFrom(backgroundColor: AppTheme.surfaceElevated,
-                        foregroundColor: AppTheme.textPrimary),
+                    _HeaderButton(icon: Icons.search_rounded, label: 'Search',
                       onPressed: () => Navigator.push(context,
-                        MaterialPageRoute<void>(builder: (_) => const _SearchPage())),
-                    ),
-                    IconButton(
-                      tooltip: 'Settings', icon: const Icon(Icons.tune_rounded),
+                        MaterialPageRoute<void>(builder: (_) => const _SearchPage()))),
+                    const SizedBox(width: 8),
+                    _HeaderButton(icon: Icons.settings_outlined, label: 'Settings',
                       onPressed: () => Navigator.push(context,
-                        MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
-                    ),
+                        MaterialPageRoute<void>(builder: (_) => const SettingsScreen()))),
                   ]),
                 ),
                 Container(
-                  margin: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: AppTheme.surface, borderRadius: BorderRadius.circular(18)),
+                    color: const Color(0xff151619),
+                    borderRadius: BorderRadius.circular(32)),
                   child: TabBar(
                     dividerColor: Colors.transparent,
                     indicatorSize: TabBarIndicatorSize.tab,
-                    indicator: BoxDecoration(gradient: AppTheme.accentGradient,
-                      borderRadius: BorderRadius.circular(14)),
+                    indicator: BoxDecoration(
+                      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+                        colors: [Color(0xff2a2b2e), Color(0xff1b1c1f)]),
+                      boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 10, offset: Offset(3, 4))],
+                      borderRadius: BorderRadius.circular(24)),
                     labelPadding: const EdgeInsets.symmetric(horizontal: 3),
                     labelColor: Colors.white,
                     unselectedLabelColor: AppTheme.textSecondary,
-                    labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                    tabs: [
-                      for (final label in const ['Home','Downloads','Playlists','Favourites'])
-                        Tab(height: 40, child: FittedBox(
-                          fit: BoxFit.scaleDown, child: Text(label, maxLines: 1))),
+                    labelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                    tabs: const [
+                      _NavTab('Home', Icons.home_rounded),
+                      _NavTab('Downloads', Icons.download_rounded),
+                      _NavTab('Playlists', Icons.queue_music_rounded),
+                      _NavTab('Favourites', Icons.favorite_border_rounded),
                     ],
                   ),
                 ),
@@ -159,6 +161,7 @@ class _MainShellState extends State<MainShell> {
               ],
             ),
           ),
+          ],
         ),
       ),
     );
@@ -174,4 +177,35 @@ class _SearchPage extends StatelessWidget {
       Positioned(left: 0, right: 0, bottom: 0, child: MiniPlayer()),
     ])),
   );
+}
+
+class _HeaderButton extends StatelessWidget {
+  const _HeaderButton({required this.icon, required this.label, required this.onPressed});
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: label, onPressed: onPressed,
+    style: IconButton.styleFrom(
+      backgroundColor: AppTheme.surface.withValues(alpha: .85),
+      foregroundColor: AppTheme.textPrimary,
+      elevation: 6, shadowColor: Colors.black, minimumSize: const Size(44, 44)),
+    icon: Icon(icon, size: 21),
+  );
+}
+
+class _NavTab extends StatelessWidget {
+  const _NavTab(this.label, this.icon);
+  final String label;
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) => Tab(height: 48, child: Column(
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      Icon(icon, size: 17),
+      const SizedBox(height: 3),
+      FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
+    ],
+  ));
 }

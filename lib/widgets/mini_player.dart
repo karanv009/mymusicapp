@@ -13,15 +13,16 @@ class MiniPlayer extends StatelessWidget {
     final scope = AppScope.of(context);
 
     return ListenableBuilder(
-      listenable: scope.player,
+      listenable: Listenable.merge([scope.player, scope.library]),
       builder: (context, _) {
         final track = scope.player.currentTrack;
         if (track == null) return const SizedBox.shrink();
 
+        final liked = scope.library.isLiked(track);
         final durationMs = scope.player.duration.inMilliseconds;
         final posMs = scope.player.position.inMilliseconds;
         final progress = durationMs > 0
-            ? (posMs / durationMs).clamp(0.0, 1.0)
+            ? (posMs / durationMs).clamp(0.0, 1.0).toDouble()
             : 0.0;
 
         return Dismissible(
@@ -36,17 +37,11 @@ class MiniPlayer extends StatelessWidget {
             return false;
           },
           child: Container(
-            margin: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+            margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF54263A), Color(0xFF291E28)],
-              ),
+              color: AppTheme.surfaceElevated,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: AppTheme.primary.withValues(alpha: 0.25),
-              ),
+              border: Border.all(color: AppTheme.divider),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.45),
@@ -108,40 +103,36 @@ class MiniPlayer extends StatelessWidget {
                               ],
                             ),
                           ),
-                            IconButton(
-                              onPressed: scope.player.togglePlayPause,
-                              style: IconButton.styleFrom(
-                                backgroundColor: AppTheme.primarySoft,
-                                foregroundColor: AppTheme.background,
-                              ),
-                              icon: Icon(
-                                scope.player.isPlaying
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                color: AppTheme.background,
-                                size: 26,
-                              ),
-                              tooltip:
-                                  scope.player.isPlaying ? 'Pause' : 'Play',
-                            ),
                           IconButton(
-                            onPressed: scope.player.skipToNext,
-                            icon: const Icon(
-                              Icons.skip_next_rounded,
-                              color: AppTheme.textSecondary,
-                              size: 24,
+                            tooltip: liked ? 'Remove from favourites' : 'Add to favourites',
+                            onPressed: () => scope.library.toggleLike(track),
+                            icon: Icon(liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                              size: 20, color: liked ? const Color(0xffff4859) : AppTheme.textSecondary),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          IconButton(
+                            onPressed: scope.player.togglePlayPause,
+                            style: IconButton.styleFrom(
+                              backgroundColor: AppTheme.surface,
+                              foregroundColor: AppTheme.textPrimary, elevation: 5,
+                              minimumSize: const Size(40, 40),
                             ),
-                            tooltip: 'Next track',
+                            icon: Icon(scope.player.isPlaying
+                                ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                              size: 23),
+                            tooltip: scope.player.isPlaying ? 'Pause' : 'Play',
                           ),
                         ],
                       ),
                     ),
-                    LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 3,
-                      backgroundColor: Colors.white.withValues(alpha: 0.08),
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppTheme.primarySoft,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 0, 10, 9),
+                      child: ClipRRect(borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: progress, minHeight: 2,
+                          backgroundColor: AppTheme.background,
+                          valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFB2BDD0)),
+                        ),
                       ),
                     ),
                   ],

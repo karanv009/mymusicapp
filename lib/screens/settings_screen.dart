@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'khayaal_about.dart';
 import '../controllers/app_scope.dart';
 import '../core/theme/app_theme.dart';
 import '../services/audio_sources/newpipe_audio_source.dart';
@@ -67,6 +68,16 @@ class SettingsScreen extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 20),
+              Material(color: AppTheme.surface, borderRadius: BorderRadius.circular(18),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: ClipOval(child: Image.asset('assets/stitch/halo.png', width: 38)),
+                  title: const Text('About Khayaal'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(context, MaterialPageRoute<void>(
+                    builder: (_) => const KhayaalAbout())),
+                )),
             ],
           );
         },

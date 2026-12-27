@@ -1,40 +1,45 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Design tokens and dark Material 3 theme for Velvet.
+/// Khayaal’s cobalt and obsidian design tokens.
 class AppTheme {
   AppTheme._();
 
-  // Velvet palette: charcoal, garnet and soft rose.
-  static const Color background = Color(0xFF110E12);
-  static const Color surface = Color(0xFF1C161D);
-  static const Color surfaceElevated = Color(0xFF292028);
-  static const Color surfaceHighlight = Color(0xFF382B35);
-  static const Color primary = Color(0xFF96364E);
-  static const Color primarySoft = Color(0xFFF3A9B8);
-  static const Color secondary = Color(0xFFD3A27E);
-  static const Color accentWarm = Color(0xFFE4B08D);
-  static const Color error = Color(0xFFFF8BA2);
-  static const Color textPrimary = Color(0xFFF7EDF1);
-  static const Color textSecondary = Color(0xFFC5B4BF);
-  static const Color textMuted = Color(0xFFA492A0);
-  static const Color divider = Color(0xFF3C3039);
+  // Stitch palette: obsidian, graphite and cobalt.
+  static const Color background = Color(0xFF111214);
+  static const Color surface = Color(0xFF202124);
+  static const Color surfaceElevated = Color(0xFF292A2E);
+  static const Color surfaceHighlight = Color(0xFF303544);
+  static const Color primary = Color(0xFF43526A);
+  static const Color primarySoft = Color(0xFFC1CEE2);
+  static const Color secondary = Color(0xFFC8CCD4);
+  static const Color accentWarm = Color(0xFF4B74FF);
+  static const Color error = Color(0xFFFF897D);
+  static const Color textPrimary = Color(0xFFE8E8ED);
+  static const Color textSecondary = Color(0xFFC8CCD4);
+  static const Color textMuted = Color(0xFF8D9198);
+  static const Color divider = Color(0xFF3B3D42);
 
   static const LinearGradient heroGradient = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: [Color(0xFF471B2C), Color(0xFF1C161D), Color(0xFF110E12)],
+    colors: [Color(0xFF2A2B2D), Color(0xFF202124), Color(0xFF111214)],
     stops: [0, 0.38, 1],
   );
 
   static const LinearGradient accentGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF96364E), Color(0xFF692538)],
+    colors: [Color(0xFF43526A), Color(0xFF26272B)],
+  );
+
+  static const TextStyle editorial = TextStyle(
+    fontFamily: 'KhayaalSans', fontSize: 22, color: textPrimary,
+    fontWeight: FontWeight.w700, height: 1.2,
   );
 
   static ThemeData get darkTheme {
-    final base = ThemeData.dark(useMaterial3: true);
+    final base = ThemeData(brightness: Brightness.dark, useMaterial3: true, fontFamily: 'KhayaalSans');
     const colorScheme = ColorScheme.dark(
       primary: primary,
       onPrimary: Colors.white,
@@ -115,7 +120,7 @@ class AppTheme {
           fontSize: 13.5,
           fontWeight: FontWeight.w600,
         ),
-      ),
+      ).apply(fontFamily: 'KhayaalSans'),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: surface,
         selectedItemColor: primarySoft,
@@ -128,7 +133,7 @@ class AppTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: surface,
-        indicatorColor: const Color(0xFF512638),
+        indicatorColor: const Color(0xFF203C92),
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         height: 66,
