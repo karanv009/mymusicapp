@@ -165,6 +165,25 @@ class AudioSourceRegistry {
     return future;
   }
 
+  /// Resolves a fresh audio-only URL for offline download.
+  /// Always fetches a fresh URL and never reads or writes the cache.
+  Future<ResolvedAudioUrl> resolveDownloadUrl(Track track) async {
+    if (track.isUnsupportedSource) {
+      throw const TrackUnavailableException(
+        message: 'This saved Internet Archive song is no longer available.',
+        details: 'UNSUPPORTED_SOURCE',
+      );
+    }
+    if (track.isStreamGated || (!track.isYouTube && !track.isStreamable)) {
+      throw const ContentRestrictedException();
+    }
+    final source = sourceById(track.sourceId);
+    if (!source.supportsDownloads) {
+      throw const ContentRestrictedException();
+    }
+    return source.resolveDownloadUrl(track);
+  }
+
   void invalidateUrl(String trackKey) {
     _urlCache.remove(trackKey);
   }

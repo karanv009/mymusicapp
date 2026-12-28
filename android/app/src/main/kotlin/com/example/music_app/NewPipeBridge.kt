@@ -72,6 +72,12 @@ class NewPipeBridge(
             MediaFormat.AIF,
         )
 
+        private val DOWNLOAD_AUDIO_FORMATS = setOf(
+            MediaFormat.M4A,
+            MediaFormat.WEBMA_OPUS,
+            MediaFormat.WEBMA,
+        )
+
         /**
          * Strictly selects the best direct, progressive HTTP audio-only stream
          * from [audioStreams]. Prefers M4A, then other supported audio formats,
@@ -79,9 +85,13 @@ class NewPipeBridge(
          *
          * Returns `null` if no stream passes every audio-only check.
          */
-        fun selectBestAudioStream(audioStreams: List<AudioStream>): SelectedAudioStream? {
+        fun selectBestAudioStream(
+            audioStreams: List<AudioStream>,
+            downloadOnly: Boolean = false,
+        ): SelectedAudioStream? {
+            val allowedFormats = if (downloadOnly) DOWNLOAD_AUDIO_FORMATS else SUPPORTED_AUDIO_FORMATS
             val valid = audioStreams.mapNotNull { candidate ->
-                validateAudioStream(candidate)
+                validateAudioStream(candidate, allowedFormats)
             }
             if (valid.isEmpty()) return null
 
@@ -93,7 +103,10 @@ class NewPipeBridge(
             ).first()
         }
 
-        private fun validateAudioStream(stream: AudioStream): SelectedAudioStream? {
+        private fun validateAudioStream(
+            stream: AudioStream,
+            allowedFormats: Set<MediaFormat> = SUPPORTED_AUDIO_FORMATS,
+        ): SelectedAudioStream? {
             // 1. Must be a direct URL (not a manifest or inline payload).
             if (!stream.isUrl) return null
 
@@ -108,7 +121,7 @@ class NewPipeBridge(
 
             // 4. Must have a supported audio format and an audio/* MIME type.
             val format = stream.format ?: return null
-            if (format !in SUPPORTED_AUDIO_FORMATS) return null
+            if (format !in allowedFormats) return null
 
             val mimeType = format.mimeType?.trim()?.lowercase() ?: return null
             if (!mimeType.startsWith("audio/")) return null
@@ -245,6 +258,7 @@ class NewPipeBridge(
                 val videoUrl = (call.argument<String>("videoUrl")
                     ?: call.argument<String>("url")
                     ?: "").trim()
+                val downloadOnly = call.argument<Boolean>("download") ?: false
                 if (videoUrl.isEmpty()) {
                     result.error(
                         "UNAVAILABLE",
@@ -255,7 +269,7 @@ class NewPipeBridge(
                 }
                 runAsync(result) {
                     ensureInitialized()
-                    resolveAudioUrl(videoUrl)
+                    resolveAudioUrl(videoUrl, downloadOnly = downloadOnly)
                 }
             }
             else -> result.notImplemented()
@@ -331,7 +345,7 @@ class NewPipeBridge(
         return results
     }
 
-    private fun resolveAudioUrl(videoUrl: String): Map<String, Any?> {
+    private fun resolveAudioUrl(videoUrl: String, downloadOnly: Boolean = false): Map<String, Any?> {
         val safeUrl = sanitizeHttpsUrl(videoUrl)
             ?: throw ContentNotAvailableException("Invalid YouTube video URL.")
 
@@ -344,15 +358,17 @@ class NewPipeBridge(
             throw LiveStreamException()
         }
 
-        // STRICT RULE: Take playback URL ONLY from StreamInfo.audioStreams.
-        val selected = selectBestAudioStream(streamInfo.audioStreams)
-            ?: throw NoAudioStreamException()
+        // STRICT RULE: Take playback/download URL ONLY from StreamInfo.audioStreams.
+        val selected = selectBestAudioStream(
+            streamInfo.audioStreams,
+            downloadOnly = downloadOnly,
+        ) ?: throw NoAudioStreamException()
 
         if (isDebuggable) {
             // Log stream metadata only — never log the full signed URL.
             Log.d(
                 LOG_TAG,
-                "Selected audio stream: itag=${selected.itag} mime=${selected.mimeType} format=${selected.format} bitrate=${selected.bitrate}kbps",
+                "Selected audio stream: download=$downloadOnly itag=${selected.itag} mime=${selected.mimeType} format=${selected.format} bitrate=${selected.bitrate}kbps",
             )
         }
 
@@ -362,6 +378,7 @@ class NewPipeBridge(
             "format" to selected.format,
             "bitrate" to selected.bitrate,
             "itag" to selected.itag,
+            "userAgent" to NewPipeDownloader.DEFAULT_USER_AGENT,
         )
     }
 

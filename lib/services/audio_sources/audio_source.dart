@@ -28,6 +28,7 @@ abstract class AudioSource {
   bool get isEnabled;
   bool get isConfigured;
   bool get supportsBrowseFeeds;
+  bool get supportsDownloads => false;
   String get authorizationNote;
 
   Future<List<Track>> getPopularTracks({int limit = 20});
@@ -49,7 +50,13 @@ abstract class AudioSource {
   Future<List<MusicCollection>> searchCollections(String query, {int limit = 15});
 
   /// Resolves a fresh, authorized, directly playable audio URL for [track].
-  /// Metadata-only sources (like NewPipe YouTube search) throw
-  /// [ContentRestrictedException] instead of extracting protected streams.
+  /// Metadata-only sources throw [ContentRestrictedException] instead of
+  /// extracting protected streams.
   Future<ResolvedAudioUrl> resolveStreamUrl(Track track);
+
+  /// Resolves a fresh, audio-only URL suitable for offline download of [track].
+  /// Sources that do not support downloads throw [ContentRestrictedException].
+  Future<ResolvedAudioUrl> resolveDownloadUrl(Track track) async {
+    throw const ContentRestrictedException();
+  }
 }

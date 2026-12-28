@@ -42,7 +42,13 @@ class _FakeAudioSource implements AudioSource {
   @override
   bool get supportsBrowseFeeds => true;
   @override
+  bool get supportsDownloads => false;
+  @override
   String get authorizationNote => 'Test only';
+
+  @override
+  Future<ResolvedAudioUrl> resolveDownloadUrl(Track track) async =>
+      throw const ContentRestrictedException();
 
   @override
   Future<List<Track>> getPopularTracks({int limit = 7}) async => tracksToReturn;

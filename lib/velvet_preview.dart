@@ -179,6 +179,12 @@ class _PreviewSource implements AudioSource {
   bool get isConfigured => true;
   @override
   bool get supportsBrowseFeeds => true;
+  @override
+  bool get supportsDownloads => false;
+
+  @override
+  Future<ResolvedAudioUrl> resolveDownloadUrl(Track track) async =>
+      throw UnsupportedError('No audio download is available in the UI preview.');
 
   @override
   Future<List<Track>> getPopularTracks({int limit = 20}) async =>

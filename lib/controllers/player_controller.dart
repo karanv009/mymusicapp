@@ -11,6 +11,7 @@ import '../services/audio/music_audio_handler.dart';
 import '../services/audio_sources/audio_source_registry.dart';
 import '../services/network_service.dart';
 import '../services/storage_service.dart';
+import '../widgets/offline_files.dart';
 
 enum RepeatModeOption { off, all, one }
 
@@ -24,10 +25,12 @@ class PlayerController extends ChangeNotifier {
     required AudioSourceRegistry sourceRegistry,
     required StorageService storage,
     required NetworkService networkService,
+    OfflineDownloadStore? downloadStore,
   })  : _audioHandler = audioHandler,
         _sourceRegistry = sourceRegistry,
         _storage = storage,
-        _networkService = networkService {
+        _networkService = networkService,
+        _downloadStore = downloadStore ?? offlineDownloads {
     _volume = _storage.loadVolume();
     _shuffleEnabled = _storage.loadShuffle();
     _repeatMode = RepeatModeOption.values[_storage.loadRepeatModeIndex()];
@@ -38,6 +41,7 @@ class PlayerController extends ChangeNotifier {
   final AudioSourceRegistry _sourceRegistry;
   final StorageService _storage;
   final NetworkService _networkService;
+  final OfflineDownloadStore _downloadStore;
   final Random _random = Random();
 
   StreamSubscription<Duration>? _positionSub;
@@ -563,7 +567,13 @@ class PlayerController extends ChangeNotifier {
     }
     if (session != _loadSessionId) return;
     final saved = track.sourceId == 'offline';
-    final local = saved || track.sourceId == 'device';
+    final device = track.sourceId == 'device';
+    Track? localCopy;
+    if (!device) {
+      localCopy = await _downloadStore.findCompleteLocalTrack(track);
+      if (session != _loadSessionId) return;
+    }
+    final local = localCopy != null || saved || device;
     final isOnline = local || await _networkService.checkOnline()
         .timeout(const Duration(seconds: 12), onTimeout: () => false);
     if (session != _loadSessionId) return;
@@ -574,7 +584,24 @@ class PlayerController extends ChangeNotifier {
     }
 
     try {
-      if (local) {
+      if (localCopy != null) {
+        final localUri = Uri.tryParse(localCopy.id);
+        if (localUri?.scheme != 'file') {
+          throw const PlaybackException('Invalid local audio file.');
+        }
+        await _audioHandler.loadAndPlay(
+          track: track,
+          streamUrl: localCopy.id,
+          startPosition: startPosition,
+        );
+        if (session != _loadSessionId) return;
+        _activeResolvedUrl = null;
+        _isResolvingUrl = false;
+        _recordIfReady();
+        notifyListeners();
+        return;
+      }
+      if (saved || device) {
         if (Uri.tryParse(track.id)?.scheme != (saved ? 'file' : 'content')) {
           throw const PlaybackException('Invalid local audio file.');
         }

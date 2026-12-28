@@ -45,6 +45,16 @@ class NewPipeAudioSource implements AudioSource {
   static const String channelName = 'com.example.music_app/newpipe';
   static const int maxSearchResults = 7;
 
+  /// Must stay in sync with `NewPipeDownloader.DEFAULT_USER_AGENT`.
+  static const String defaultUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0';
+
+  static const Set<String> _supportedDownloadFormats = {
+    'M4A',
+    'WEBMA_OPUS',
+    'WEBMA',
+  };
+
   static const Set<String> _supportedAudioFormats = {
     'M4A',
     'WEBMA_OPUS',
@@ -86,8 +96,11 @@ class NewPipeAudioSource implements AudioSource {
   bool get supportsBrowseFeeds => true;
 
   @override
+  bool get supportsDownloads => _isAndroid;
+
+  @override
   String get authorizationNote =>
-      'Audio-only streams from StreamInfo.audioStreams. Stream URLs are resolved fresh right before playback and never cached or saved.';
+      'Audio-only streams from StreamInfo.audioStreams. Stream URLs are resolved fresh right before playback or download and never cached or saved.';
 
   @override
   Future<List<Track>> getPopularTracks({int limit = 7}) =>
@@ -179,7 +192,17 @@ class NewPipeAudioSource implements AudioSource {
       const [];
 
   @override
-  Future<ResolvedAudioUrl> resolveStreamUrl(Track track) async {
+  Future<ResolvedAudioUrl> resolveStreamUrl(Track track) =>
+      _resolveAudioUrl(track, downloadOnly: false);
+
+  @override
+  Future<ResolvedAudioUrl> resolveDownloadUrl(Track track) =>
+      _resolveAudioUrl(track, downloadOnly: true);
+
+  Future<ResolvedAudioUrl> _resolveAudioUrl(
+    Track track, {
+    required bool downloadOnly,
+  }) async {
     if (!track.isYouTube) {
       throw const TrackUnavailableException(
         message: 'This track source is not supported.',
@@ -202,7 +225,10 @@ class NewPipeAudioSource implements AudioSource {
 
     final raw = await _invoke<Map<dynamic, dynamic>>(
       'getAudioUrl',
-      {'videoUrl': videoUrl},
+      {
+        'videoUrl': videoUrl,
+        if (downloadOnly) 'download': true,
+      },
     );
 
     if (raw == null) {
@@ -217,10 +243,22 @@ class NewPipeAudioSource implements AudioSource {
       );
     }
 
+    if (downloadOnly && !isSupportedDownloadAudio(validated)) {
+      throw NoAudioStreamException(
+        details:
+            'NO_AUDIO_STREAM (unsupported download format: ${validated.format}, mime: ${validated.mimeType})',
+      );
+    }
+
+    final rawUserAgent = payload['userAgent']?.toString().trim();
+    final userAgent = (rawUserAgent != null && rawUserAgent.isNotEmpty)
+        ? rawUserAgent
+        : defaultUserAgent;
+
     if (kDebugMode) {
       // Log stream metadata only — never log the full playback URL.
       debugPrint(
-        '[VelvetAudio] itag=${validated.itag ?? -1} mime=${validated.mimeType} format=${validated.format} bitrate=${validated.bitrate}kbps',
+        '[VelvetAudio] download=$downloadOnly itag=${validated.itag ?? -1} mime=${validated.mimeType} format=${validated.format} bitrate=${validated.bitrate}kbps',
       );
     }
 
@@ -232,11 +270,41 @@ class NewPipeAudioSource implements AudioSource {
       fetchedAt: now,
       // Keep expiration immediate so it is never treated as reusable cache.
       expiresAt: now,
+      headers: {'User-Agent': userAgent},
       mimeType: validated.mimeType,
       format: validated.format,
       bitrate: validated.bitrate,
       itag: validated.itag,
     );
+  }
+
+  /// True when [stream] is an M4A or WEBM audio-only stream suitable for download.
+  static bool isSupportedDownloadAudio(ValidatedAudioStream stream) {
+    final fmt = stream.format.toUpperCase();
+    final mime = stream.mimeType.toLowerCase();
+    if (fmt == 'M4A' || mime == 'audio/mp4' || mime == 'audio/x-m4a' || mime == 'audio/m4a') {
+      return true;
+    }
+    if (_supportedDownloadFormats.contains(fmt) || mime == 'audio/webm') {
+      return true;
+    }
+    return false;
+  }
+
+  /// Maps a validated download audio stream to its file extension (`m4a` or `webm`).
+  static String? downloadExtensionForStream({
+    String? format,
+    String? mimeType,
+  }) {
+    final fmt = (format ?? '').trim().toUpperCase();
+    final mime = (mimeType ?? '').trim().toLowerCase().split(';').first.trim();
+    if (fmt == 'M4A' || mime == 'audio/mp4' || mime == 'audio/x-m4a' || mime == 'audio/m4a') {
+      return 'm4a';
+    }
+    if (fmt == 'WEBMA_OPUS' || fmt == 'WEBMA' || mime == 'audio/webm') {
+      return 'webm';
+    }
+    return null;
   }
 
   /// Validates a single audio stream payload against Section 0 rules.
