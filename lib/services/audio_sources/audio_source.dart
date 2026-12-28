@@ -1,3 +1,4 @@
+import '../../core/errors/app_exceptions.dart';
 import '../../models/artist.dart';
 import '../../models/music_collection.dart';
 import '../../models/resolved_audio_url.dart';
