@@ -118,7 +118,7 @@ class PlayerController extends ChangeNotifier {
       _queue.isNotEmpty &&
       (_currentIndex > 0 ||
           _repeatMode == RepeatModeOption.all ||
-          _position > const Duration(seconds: 3));
+          _position > MusicAudioHandler.skipToPreviousThreshold);
   ResolvedAudioUrl? get activeResolvedUrl => _activeResolvedUrl;
 
   void _bindHandler() {
@@ -458,7 +458,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> skipToPrevious() async {
     if (_queue.isEmpty) return;
-    if (_position > const Duration(seconds: 3)) {
+    if (_position > MusicAudioHandler.skipToPreviousThreshold) {
       await seek(Duration.zero);
       return;
     }
