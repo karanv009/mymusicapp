@@ -219,6 +219,7 @@ class PlayerController extends ChangeNotifier {
     if (contextQueue != null && contextQueue.isNotEmpty) {
       final playable = contextQueue.where((t) => t.canStream).toList();
       final idx = playable.indexWhere((t) => t.uniqueKey == track.uniqueKey);
+      _startQueueSession(autoFill: RelatedSongs.autoFills(playable));
       _queue
         ..clear()
         ..addAll(playable.isNotEmpty ? playable : [track]);
@@ -229,6 +230,7 @@ class PlayerController extends ChangeNotifier {
       if (existingIdx >= 0) {
         _currentIndex = existingIdx;
       } else {
+        _startQueueSession(autoFill: true);
         _queue
           ..clear()
           ..add(track);
@@ -256,6 +258,8 @@ class PlayerController extends ChangeNotifier {
       return;
     }
 
+    _startQueueSession(
+        autoFill: playable.every((t) => t.sourceId == 'offline'));
     _queue
       ..clear()
       ..addAll(playable);
@@ -450,17 +454,32 @@ class PlayerController extends ChangeNotifier {
     await _audioHandler.seek(clamped);
   }
 
+  static const _maxAutoAdded = 50;
   String? _relatedSeed;
+  int _queueSession = 0;
+  int _autoAdded = 0;
+  bool _autoFill = true;
+
+  /// Call whenever the listener replaces the queue.
+  void _startQueueSession({required bool autoFill}) {
+    _queueSession++;
+    _autoAdded = 0;
+    _autoFill = autoFill;
+  }
   final _relatedSongs = RelatedSongs();
 
   /// Fills Up Next: saved matches first, then related songs from the internet.
   Future<void> _extendQueue() async {
     if (_currentIndex < 0) return;
     final seed = _queue[_currentIndex];
-    if (_relatedSeed == seed.uniqueKey) return;
-    _relatedSeed = seed.uniqueKey;
+    final session = _queueSession;
+    final request = '$session ${seed.uniqueKey}';
+    if (_relatedSeed == request) return;
+    _relatedSeed = request;
     // The listener may have started a different queue while we waited.
-    bool stale() => !_queue.any((t) => t.uniqueKey == seed.uniqueKey);
+    bool stale() =>
+        session != _queueSession ||
+        !_queue.any((t) => t.uniqueKey == seed.uniqueKey);
     try {
       await _downloadStore.ready;
       final downloads = Map<String, Track>.of(_downloadStore.saved);
@@ -478,9 +497,16 @@ class PlayerController extends ChangeNotifier {
         online = seed.copyWith(
             id: seedKey.substring('newpipe:'.length), sourceId: 'newpipe');
       }
+      bool wantsSongs() =>
+          _autoFill &&
+          _autoAdded < _maxAutoAdded &&
+          _repeatMode == RepeatModeOption.off &&
+          (offline || _queue.length - 1 - _currentIndex < 2);
+      // Fetch only to fill the queue, or to save a list we do not have yet.
+      final known = (await _relatedSongs.load()).containsKey(seedKey);
       var fetched = <Track>[];
       final connected = await _networkService.checkOnline();
-      if (online != null && connected) {
+      if (online != null && connected && (!known || wantsSongs())) {
         try {
           fetched = await _sourceRegistry.getRelatedTracks(online);
           await _relatedSongs.save(seedKey, fetched);
@@ -488,8 +514,7 @@ class PlayerController extends ChangeNotifier {
           debugPrint('Related songs unavailable: $e');
         }
       }
-      if (stale() || _repeatMode != RepeatModeOption.off) return;
-      if (!offline && _queue.length - 1 - _currentIndex >= 2) return;
+      if (stale() || !wantsSongs()) return;
 
       final related = await _relatedSongs.load();
       int score(MapEntry<String, Track> e) =>
@@ -497,9 +522,11 @@ class PlayerController extends ChangeNotifier {
       var added = 0;
       void add(Track track) {
         if (!track.canStream && track.sourceId != 'offline') return;
+        if (_autoAdded >= _maxAutoAdded) return;
         if (_queue.any((t) => RelatedSongs.sameSong(t, track))) return;
         _queue.add(track);
         added++;
+        _autoAdded++;
       }
 
       if (stale()) return;
@@ -542,7 +569,7 @@ class PlayerController extends ChangeNotifier {
     } catch (e) {
       debugPrint('Up Next not filled: $e');
     } finally {
-      if (_relatedSeed == seed.uniqueKey) _relatedSeed = null;
+      if (_relatedSeed == request) _relatedSeed = null;
     }
   }
 

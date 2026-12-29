@@ -60,13 +60,24 @@ class RelatedSongs {
       .where((w) => w.isNotEmpty)
       .toSet();
 
+  /// Only a single song or a list of downloads is topped up automatically.
+  /// Playlists and other lists stop at their last song.
+  static bool autoFills(List<Track> queue) =>
+      queue.length <= 1 || queue.every((t) => t.sourceId == 'offline');
+
   /// Treats other uploads of a song as the same song.
   static bool sameSong(Track a, Track b) {
     if (a.uniqueKey == b.uniqueKey) return true;
     final x = _words(a.title);
     final y = _words(b.title);
     if (x.isEmpty || y.isEmpty) return false;
-    return x.intersection(y).length / min(x.length, y.length) >= 0.75;
+    final shared = x.intersection(y).length;
+    if (shared == x.length && shared == y.length) return true;
+    // A partly matching title ("Dil", "Dil Diyan Gallan") is not enough.
+    final closeLength = a.duration > Duration.zero &&
+        b.duration > Duration.zero &&
+        (a.duration - b.duration).inSeconds.abs() <= 5;
+    return closeLength && shared / min(x.length, y.length) >= 0.75;
   }
 
   /// Higher means a better match; 0 means nothing in common.
