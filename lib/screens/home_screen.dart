@@ -8,7 +8,6 @@ import '../models/track.dart';
 import '../widgets/artwork_image.dart';
 import '../widgets/collection_card.dart';
 import '../widgets/error_state_view.dart';
-import '../widgets/shimmer_placeholder.dart';
 import '../widgets/track_options_sheet.dart';
 import '../widgets/track_tile.dart';
 import 'collection_detail_screen.dart';
@@ -49,6 +48,7 @@ class HomeScreen extends StatelessWidget {
                     style: AppTheme.editorial.copyWith(fontSize: 27)),
                 ]),
               )),
+              if (!home.isLoading || !home.isEmpty) ...[
               SliverToBoxAdapter(child: _FeedHeading(
                 title: 'Recently Played',
                 action: PopupMenuButton<String>(
@@ -84,15 +84,26 @@ class HomeScreen extends StatelessWidget {
                     },
                   ),
                 )),
+              ],
               if (home.isLoading && home.isEmpty)
-                const SliverToBoxAdapter(child: Padding(
-                  padding: EdgeInsets.only(top: 12), child: HomeLoadingSkeleton()))
+                SliverToBoxAdapter(child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Column(children: [
+                    Image.asset('assets/stitch/searching.gif', width: 132, height: 132,
+                      excludeFromSemantics: true),
+                    const SizedBox(height: 8),
+                    const Text('Discovering melodies...', style: AppTheme.songDetails),
+                  ]),
+                ))
               else if (home.errorMessage != null && home.isEmpty)
                 SliverFillRemaining(hasScrollBody: false, child: ErrorStateView(
                   title: 'Could not load music feed', message: home.errorMessage!,
                   onRetry: () => home.load(refresh: true)))
               else ...[
-                if (home.errorMessage != null)
+                if (home.errorMessage == 'Connection error')
+                  SliverToBoxAdapter(child: ErrorStateView(message: home.errorMessage!,
+                    onRetry: () => home.load(refresh: true)))
+                else if (home.errorMessage != null)
                   SliverToBoxAdapter(child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Row(children: [

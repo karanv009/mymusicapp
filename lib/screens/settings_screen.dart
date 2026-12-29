@@ -1,3 +1,4 @@
+import '../services/artwork_cache.dart';
 import 'package:flutter/material.dart';
 import 'khayaal_about.dart';
 import '../controllers/app_scope.dart';
@@ -45,19 +46,41 @@ class SettingsScreen extends StatelessWidget {
           _SettingsCard(child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             leading: const Icon(Icons.storage_rounded, size: 26),
-            title: const Text('Clear Metadata Cache', style: AppTheme.songTitle),
-            subtitle: const Padding(padding: EdgeInsets.only(top: 5),
-              child: Text('Remove cached song details and refresh metadata. Audio stream URLs are never cached or saved.',
-                style: AppTheme.songDetails)),
-            trailing: const Icon(Icons.chevron_right),
+            title: const Text('Cache management', style: AppTheme.songTitle),
+            subtitle: ListenableBuilder(
+              listenable: Listenable.merge([artworkCache.size, artworkCache.restricted]),
+              builder: (context, _) => Text(
+                '${(artworkCache.size.value / 1000000).toStringAsFixed(1)} MB / 500 MB · Auto-clean after 7 unused days.\n'
+                '${artworkCache.restricted.value ? "New caching paused. " : ""}Downloads protected.',
+                style: AppTheme.songDetails),
+            ),
+            trailing: const Icon(Icons.delete_outline_rounded),
             onTap: () async {
+              final clear = await showDialog<bool>(context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Clear cache?'),
+                  content: const Text('Remove temporary artwork and song metadata. Downloads, playlists and favourites will stay on this device.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                    FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Clear cache')),
+                  ],
+                ));
+              if (clear != true || !context.mounted) return;
+              try {
+                await artworkCache.maintain(clear: true);
               scope.sourceRegistry.clearUrlCache();
               for (final source in scope.sourceRegistry.allSources) {
                 if (source is NewPipeAudioSource) await source.clearCache();
               }
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                  content: Text('Cleared cached search metadata.')));
+                  content: Text('Cache cleared. Downloads preserved.')));
+              }
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('Could not clear all cached files. Try again.')));
+                }
               }
             },
           )),

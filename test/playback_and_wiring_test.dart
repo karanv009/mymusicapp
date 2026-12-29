@@ -9,6 +9,7 @@ import 'package:music_app/controllers/home_controller.dart';
 import 'package:music_app/controllers/library_controller.dart';
 import 'package:music_app/controllers/player_controller.dart';
 import 'package:music_app/controllers/search_controller.dart';
+import 'package:music_app/core/errors/app_exceptions.dart';
 import 'package:music_app/models/artist.dart';
 import 'package:music_app/models/music_collection.dart';
 import 'package:music_app/models/resolved_audio_url.dart';
@@ -487,14 +488,14 @@ void main() {
       // Offline search surfaces a clear error; prior results remain visible until cleared.
       network.online = false;
       await search.search('First');
-      expect(search.errorMessage, contains('No internet connection'));
+      expect(search.errorMessage, const NoInternetException().userMessage);
       expect(search.tracks.single.id, trackB.id);
 
       // Fresh offline search starts with empty results and reports the error.
       search.clear();
       await search.search('First');
       expect(search.tracks, isEmpty);
-      expect(search.errorMessage, contains('No internet connection'));
+      expect(search.errorMessage, const NoInternetException().userMessage);
     });
 
     test('LibraryController persists playlists and favourites independently',

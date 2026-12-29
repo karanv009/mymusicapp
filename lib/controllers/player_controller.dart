@@ -95,6 +95,12 @@ class PlayerController extends ChangeNotifier {
       isLoading ? currentTrack?.uniqueKey : null;
   bool get isPlaying => _isResolvingUrl || _isPlaying;
   bool get isLoading => _isResolvingUrl || _isBuffering;
+  String? get loadingLabel {
+    if (!isLoading) return null;
+    return _isResolvingUrl || _recorded != _loadSessionId
+        ? 'Tuning in...' : 'In a moment...';
+  }
+
   bool get isResolvingUrl => _isResolvingUrl;
   Duration get position => _position;
   Duration get bufferedPosition => _bufferedPosition;
@@ -254,6 +260,11 @@ class PlayerController extends ChangeNotifier {
       _audioHandler.setShuffleModeState(AudioServiceShuffleMode.all);
       _currentIndex = _random.nextInt(_queue.length);
     } else {
+      if (_shuffleEnabled) {
+        _shuffleEnabled = false;
+        await _storage.saveShuffle(false);
+        _audioHandler.setShuffleModeState(AudioServiceShuffleMode.none);
+      }
       _currentIndex = startIndex.clamp(0, _queue.length - 1);
     }
 
