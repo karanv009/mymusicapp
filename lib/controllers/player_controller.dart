@@ -10,6 +10,7 @@ import '../models/track.dart';
 import '../services/audio/music_audio_handler.dart';
 import '../services/audio_sources/audio_source_registry.dart';
 import '../services/network_service.dart';
+import '../services/related_songs.dart';
 import '../services/storage_service.dart';
 import '../widgets/offline_files.dart';
 
@@ -449,6 +450,102 @@ class PlayerController extends ChangeNotifier {
     await _audioHandler.seek(clamped);
   }
 
+  String? _relatedSeed;
+  final _relatedSongs = RelatedSongs();
+
+  /// Fills Up Next: saved matches first, then related songs from the internet.
+  Future<void> _extendQueue() async {
+    if (_currentIndex < 0) return;
+    final seed = _queue[_currentIndex];
+    if (_relatedSeed == seed.uniqueKey) return;
+    _relatedSeed = seed.uniqueKey;
+    // The listener may have started a different queue while we waited.
+    bool stale() => !_queue.any((t) => t.uniqueKey == seed.uniqueKey);
+    try {
+      await _downloadStore.ready;
+      final downloads = Map<String, Track>.of(_downloadStore.saved);
+      final offline = seed.sourceId == 'offline';
+      var seedKey = seed.uniqueKey;
+      if (offline) {
+        for (final entry in downloads.entries) {
+          if (entry.value.id == seed.id) seedKey = entry.key;
+        }
+      }
+
+      // A download keeps its YouTube ID, which is needed to ask for more.
+      Track? online = seed.isYouTube ? seed : null;
+      if (offline && seedKey.startsWith('newpipe:')) {
+        online = seed.copyWith(
+            id: seedKey.substring('newpipe:'.length), sourceId: 'newpipe');
+      }
+      var fetched = <Track>[];
+      final connected = await _networkService.checkOnline();
+      if (online != null && connected) {
+        try {
+          fetched = await _sourceRegistry.getRelatedTracks(online);
+          await _relatedSongs.save(seedKey, fetched);
+        } catch (e) {
+          debugPrint('Related songs unavailable: $e');
+        }
+      }
+      if (stale() || _repeatMode != RepeatModeOption.off) return;
+      if (!offline && _queue.length - 1 - _currentIndex >= 2) return;
+
+      final related = await _relatedSongs.load();
+      int score(MapEntry<String, Track> e) =>
+          RelatedSongs.score(seed, seedKey, e.value, e.key, related);
+      var added = 0;
+      void add(Track track) {
+        if (!track.canStream && track.sourceId != 'offline') return;
+        if (_queue.any((t) => RelatedSongs.sameSong(t, track))) return;
+        _queue.add(track);
+        added++;
+      }
+
+      if (stale()) return;
+      final saved = downloads.entries.toList()
+        ..sort((a, b) => score(b).compareTo(score(a)));
+      if (offline) {
+        // Every download goes in; online songs only top up a short library.
+        for (final entry in saved) {
+          add(entry.value);
+        }
+        var missing = 10 - _queue.length;
+        for (final track in fetched) {
+          if (missing <= 0) break;
+          final before = added;
+          add(track);
+          if (added > before) missing--;
+        }
+      } else {
+        final local = <String, Track>{
+          if (connected)
+            for (final t in _storage.loadRecent())
+              if (t.isYouTube) t.uniqueKey: t,
+          ...downloads,
+        };
+        final matches = local.entries.where((e) => score(e) > 0).toList()
+          ..sort((a, b) => score(b).compareTo(score(a)));
+        for (final entry in matches) {
+          if (added >= 5) break;
+          add(entry.value);
+        }
+        for (final track in fetched) {
+          if (added >= 10) break;
+          add(track);
+        }
+      }
+      if (added > 0) {
+        _audioHandler.syncQueueMetadata(_queue, _currentIndex);
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('Up Next not filled: $e');
+    } finally {
+      if (_relatedSeed == seed.uniqueKey) _relatedSeed = null;
+    }
+  }
+
   Future<void> skipToNext() async {
     if (_queue.isEmpty) return;
 
@@ -571,6 +668,7 @@ class PlayerController extends ChangeNotifier {
     bool autoSkipOnFailure = false,
     int skippedCount = 0,
   }) async {
+    unawaited(_extendQueue());
     final track = currentTrack;
     if (track == null) return;
 
