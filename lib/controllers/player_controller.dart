@@ -11,6 +11,7 @@ import '../services/audio/music_audio_handler.dart';
 import '../services/audio_sources/audio_source_registry.dart';
 import '../services/network_service.dart';
 import '../services/storage_service.dart';
+import '../services/artwork_cache.dart';
 import '../widgets/offline_files.dart';
 
 enum RepeatModeOption { off, all, one }
@@ -64,6 +65,7 @@ class PlayerController extends ChangeNotifier {
   String? _statusMessage;
   void Function(Track)? onStarted;
   int _recorded = -1;
+  int _cacheSession = -1;
   int _loadSessionId = 0;
 
   void _recordIfReady() {
@@ -73,6 +75,11 @@ class PlayerController extends ChangeNotifier {
         _audioHandler.player.processingState != ja.ProcessingState.ready) return;
     _recorded = _loadSessionId;
     onStarted?.call(track);
+    final approved = downloadUri(track);
+    if (approved != null && _cacheSession == _loadSessionId &&
+        ArtworkCache.allowsAudio(track.duration) && ArtworkCache.allowsAudio(duration)) {
+      unawaited(artworkCache.rememberAudio(track.uniqueKey, duration, approved));
+    }
   }
   DateTime _lastPositionNotify = DateTime.fromMillisecondsSinceEpoch(0);
   ResolvedAudioUrl? _activeResolvedUrl;
@@ -591,6 +598,26 @@ class PlayerController extends ChangeNotifier {
     if (!device) {
       localCopy = await _downloadStore.findCompleteLocalTrack(track);
       if (session != _loadSessionId) return;
+    }
+    if (localCopy == null && !saved && !device && downloadUri(track) != null) {
+      _cacheSession = session;
+      final cached = await artworkCache.replay(track.uniqueKey, track.duration);
+      if (session != _loadSessionId) return;
+      if (cached != null) {
+        try {
+          await _audioHandler.loadAndPlay(track: track, streamUrl: cached.toString(),
+              startPosition: startPosition);
+          if (session != _loadSessionId) return;
+          _activeResolvedUrl = null;
+          _isResolvingUrl = false;
+          _recordIfReady();
+          notifyListeners();
+          return;
+        } catch (_) {
+          await artworkCache.discardAudio(track.uniqueKey).catchError((Object _) {});
+          if (session != _loadSessionId) return;
+        }
+      }
     }
     final local = localCopy != null || saved || device;
     final isOnline = local || await _networkService.checkOnline()

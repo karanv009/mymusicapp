@@ -1,3 +1,4 @@
+import 'player_screen.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import '../services/voice_search.dart'
     if (dart.library.js_interop) '../services/voice_search_web.dart';
@@ -170,19 +171,16 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _buildBody(BuildContext context, MusicSearchController search) {
     if (search.isLoading) {
-      return const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(color: AppTheme.primarySoft),
-            SizedBox(height: 14),
-            Text(
-              'Finding your next Khayaal...',
-              style: TextStyle(color: AppTheme.textSecondary),
-            ),
-          ],
-        ),
-      );
+      return Center(child: SingleChildScrollView(
+        padding: const EdgeInsets.all(12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Image.asset('assets/stitch/searching.png', width: 132, height: 132,
+              excludeFromSemantics: true),
+          const SizedBox(height: 12),
+          const Text('Finding your next Khayaal...',
+              style: TextStyle(color: AppTheme.textSecondary)),
+        ]),
+      ));
     }
 
     if (search.errorMessage != null) {
@@ -315,6 +313,7 @@ class _SearchScreenState extends State<SearchScreen> {
               track: track,
               contextQueue: search.tracks,
               );
+              if (track.canStream) PlayerScreen.open(context);
             },
           );
         }),
