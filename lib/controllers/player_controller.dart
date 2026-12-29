@@ -75,7 +75,8 @@ class PlayerController extends ChangeNotifier {
     _recorded = _loadSessionId;
     onStarted?.call(track);
     if (_cacheSession == _loadSessionId && RecentAudioCache.eligible(duration)) {
-      unawaited(recentAudio.remember(track, _downloadStore));
+      unawaited(recentAudio.remember(track, _downloadStore,
+          resolve: _sourceRegistry.resolveDownloadUrl));
     }
   }
   DateTime _lastPositionNotify = DateTime.fromMillisecondsSinceEpoch(0);
