@@ -1,3 +1,4 @@
+import 'widgets/offline_files.dart' show recentAudio;
 import 'dart:async';
 import 'services/artwork_cache.dart';
 import 'package:audio_service/audio_service.dart';
@@ -32,6 +33,9 @@ Future<void> main() async {
   );
 
   final storage = await StorageService.create();
+  unawaited(recentAudio.maintain().catchError((Object e) {
+    debugPrint('Temporary audio cleanup failed: ${e.runtimeType}');
+  }));
   unawaited(artworkCache.maintain().catchError((Object e) { debugPrint('Artwork cleanup failed: $e'); }));
   final networkService = NetworkService();
   await networkService.init();

@@ -11,7 +11,6 @@ import '../services/audio/music_audio_handler.dart';
 import '../services/audio_sources/audio_source_registry.dart';
 import '../services/network_service.dart';
 import '../services/storage_service.dart';
-import '../services/artwork_cache.dart';
 import '../widgets/offline_files.dart';
 
 enum RepeatModeOption { off, all, one }
@@ -75,10 +74,8 @@ class PlayerController extends ChangeNotifier {
         _audioHandler.player.processingState != ja.ProcessingState.ready) return;
     _recorded = _loadSessionId;
     onStarted?.call(track);
-    final approved = downloadUri(track);
-    if (approved != null && _cacheSession == _loadSessionId &&
-        ArtworkCache.allowsAudio(track.duration) && ArtworkCache.allowsAudio(duration)) {
-      unawaited(artworkCache.rememberAudio(track.uniqueKey, duration, approved));
+    if (_cacheSession == _loadSessionId && RecentAudioCache.eligible(duration)) {
+      unawaited(recentAudio.remember(track, _downloadStore));
     }
   }
   DateTime _lastPositionNotify = DateTime.fromMillisecondsSinceEpoch(0);
@@ -599,9 +596,9 @@ class PlayerController extends ChangeNotifier {
       localCopy = await _downloadStore.findCompleteLocalTrack(track);
       if (session != _loadSessionId) return;
     }
-    if (localCopy == null && !saved && !device && downloadUri(track) != null) {
+    if (localCopy == null && !saved && !device) {
       _cacheSession = session;
-      final cached = await artworkCache.replay(track.uniqueKey, track.duration);
+      final cached = await recentAudio.replay(track);
       if (session != _loadSessionId) return;
       if (cached != null) {
         try {
@@ -614,7 +611,7 @@ class PlayerController extends ChangeNotifier {
           notifyListeners();
           return;
         } catch (_) {
-          await artworkCache.discardAudio(track.uniqueKey).catchError((Object _) {});
+          await recentAudio.discard(track).catchError((Object _) {});
           if (session != _loadSessionId) return;
         }
       }

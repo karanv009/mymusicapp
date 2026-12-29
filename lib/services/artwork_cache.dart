@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:just_audio/just_audio.dart' as ja;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -51,6 +50,11 @@ class ArtworkCache {
       final match = pattern.firstMatch(name);
       if (match == null) {
         if (RegExp(r'^[0-9a-f]{64}\.(?:part|pending\.(?:mp3|m4a|ogg|webm|flac))$').hasMatch(name)) await item.delete();
+        continue;
+      }
+      // Remove obsolete mixed-cache audio during the storage migration.
+      if (!name.endsWith('.art')) {
+        await item.delete();
         continue;
       }
       final stat = await item.stat();
@@ -160,139 +164,14 @@ class ArtworkCache {
     return bytes;
   }
 
-  // Audio and artwork share the same disk quota and eviction order.
-  static bool allowsAudio(Duration duration) =>
-      duration > Duration.zero && duration <= const Duration(minutes: 10);
-
-  final _pendingAudio = <String>{};
-  int _reserved = 0;
-
-  Future<Uri?> replay(String key, Duration duration) async {
-    if (kIsWeb || !allowsAudio(duration)) return null;
-    try {
-      return await _serial<Uri?>(() async {
-        await _open();
-        final id = _id('audio:$key');
-        final entry = _entries[id];
-        if (entry == null) return null;
-        if (DateTime.now().difference(entry.used) >= expiry ||
-            !await entry.file.exists() || await entry.file.length() != entry.bytes) {
-          await _removeAudio(id);
-          return null;
-        }
-        entry.used = DateTime.now();
-        await entry.file.setLastModified(entry.used);
-        return entry.file.uri;
-      });
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> _removeAudio(String id) async {
-    final entry = _entries[id];
-    if (entry == null) return;
-    if (await entry.file.exists()) await entry.file.delete();
-    _entries.remove(id);
-    size.value -= entry.bytes;
-  }
-
-  Future<void> discardAudio(String key) =>
-      _serial(() => _removeAudio(_id('audio:$key')));
-
-  // Only accept independently hosted, offline-approved catalog files.
-  Future<void> rememberAudio(String key, Duration duration, Uri approved) async {
-    if (kIsWeb || !allowsAudio(duration) || approved.scheme != 'https' ||
-        approved.host.isEmpty || approved.userInfo.isNotEmpty) return;
-    final id = _id('audio:$key');
-    if (!_pendingAudio.add(id)) return;
-    final generation = _generation;
-    HttpClient? client;
-    File? partial;
-    var reserved = 0;
-    try {
-      final present = await _serial(() async {
-        await _open();
-        final entry = _entries[id];
-        if (entry == null) return false;
-        final extension = entry.file.path.split('.').last;
-        final plays = entry.plays + 1;
-        entry.file = await entry.file.rename('${_root!.path}/$id.$plays.$extension');
-        entry.plays = plays;
-        entry.used = DateTime.now();
-        await entry.file.setLastModified(entry.used);
-        return true;
-      });
-      if (present || generation != _generation || await _low(0)) return;
-      const timeout = Duration(seconds: 20);
-      client = HttpClient()..connectionTimeout = timeout;
-      final request = await client.getUrl(approved).timeout(timeout);
-      request.followRedirects = false;
-      final response = await request.close().timeout(timeout);
-      final length = response.contentLength;
-      const formats = {
-        'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a',
-        'audio/ogg': 'ogg', 'audio/webm': 'webm', 'audio/flac': 'flac',
-      };
-      final ext = formats[response.headers.contentType?.mimeType];
-      if (response.statusCode != 200 || ext == null || length <= 0 ||
-          length > limit) return;
-      await _serial(() async {
-        if (generation != _generation || length + _reserved > limit ||
-            await _low(length + _reserved)) return;
-        await _trim(length + _reserved);
-        _reserved += length;
-        reserved = length;
-      });
-      if (reserved == 0) return;
-      final temp = File('${_root!.path}/$id.pending.$ext');
-      partial = temp;
-      final output = await temp.open(mode: FileMode.write);
-      var count = 0;
-      try {
-        await for (final chunk in response.timeout(timeout)) {
-          count += chunk.length;
-          if (count > length || generation != _generation) return;
-          await output.writeFrom(chunk);
-        }
-      } finally {
-        await output.close();
-      }
-      if (count != length || generation != _generation) return;
-      final probe = ja.AudioPlayer(handleAudioSessionActivation: false,
-          handleInterruptions: false);
-      try {
-        final actual = await probe.setFilePath(temp.path).timeout(timeout);
-        if (actual == null || !allowsAudio(actual)) return;
-      } finally {
-        await probe.dispose();
-      }
-      await _serial(() async {
-        if (generation != _generation || _entries.containsKey(id)) return;
-        final file = await temp.rename('${_root!.path}/$id.1.$ext');
-        _entries[id] = _Entry(file, length, DateTime.now(), 1);
-        size.value += length;
-      });
-    } catch (_) {
-      // Background caching must never interrupt the active player.
-    } finally {
-      client?.close(force: true);
-      _reserved -= reserved;
-      _pendingAudio.remove(id);
-      try {
-        if (partial != null && await partial.exists()) await partial.delete();
-      } on FileSystemException { /* Clean stale partials on next startup. */ }
-    }
-  }
-
   @visibleForTesting
   Future<void> store(String url, Uint8List bytes, {int? generation}) => _serial(() async {
     if (generation != null && generation != _generation) return;
     final id = _id(url);
     await _open();
-    if (_entries.containsKey(id) || bytes.isEmpty || bytes.length + _reserved > limit ||
-        await _low(bytes.length + _reserved)) return;
-    if (size.value + bytes.length + _reserved > limit) await _trim(bytes.length + _reserved);
+    if (_entries.containsKey(id) || bytes.isEmpty || bytes.length > limit ||
+        await _low(bytes.length)) return;
+    if (size.value + bytes.length > limit) await _trim(bytes.length);
     final temp = File('${_root!.path}/$id.part');
     try {
       await temp.writeAsBytes(bytes);

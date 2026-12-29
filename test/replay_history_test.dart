@@ -1,17 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:music_app/models/song_identity.dart';
 import 'package:music_app/models/track.dart';
-import 'package:music_app/services/artwork_cache.dart';
+import 'package:music_app/widgets/offline_files.dart';
 
 void main() {
   test('Only positive durations up to and including ten minutes qualify', () {
-    expect(ArtworkCache.allowsAudio(Duration.zero), isFalse);
-    expect(ArtworkCache.allowsAudio(const Duration(minutes: 10)), isTrue);
-    expect(ArtworkCache.allowsAudio(
+    expect(RecentAudioCache.eligible(Duration.zero), isFalse);
+    expect(RecentAudioCache.eligible(const Duration(minutes: 10)), isTrue);
+    expect(RecentAudioCache.eligible(
         const Duration(minutes: 10, milliseconds: 1)), isFalse);
   });
 
@@ -24,27 +23,85 @@ void main() {
     expect(history.last.id, '98');
   });
 
-  test('Audio shares the artwork budget, expires and clears safely', () async {
-    final root = await Directory.systemTemp.createTemp('khayaal-replay-');
-    addTearDown(() async { await root.delete(recursive: true); });
-    final cache = ArtworkCache(directory: root, limit: 8,
-        freeSpace: () async => 2000000000);
-    const duration = Duration(minutes: 3);
-    File fixture(String key) {
-      final digest = sha256.convert(utf8.encode('audio:$key'));
-      return File('${root.path}/$digest.3.mp3')..writeAsBytesSync([1, 2, 3]);
+  group('Temporary audio', () {
+    late Directory root;
+    late Directory temp;
+    late RecentAudioCache cache;
+    late OfflineDownloadStore permanent;
+
+    Track track(String id) => Track(id: id, title: id, sourceId: 'catalog',
+        artistName: 'Artist', duration: const Duration(minutes: 3));
+
+    Future<File> fixture(String id, int age, {int size = 3}) async {
+      final file = File('${temp.path}/${id}_track.mp3');
+      await file.writeAsBytes([1, 2, 3]);
+      await File('${file.path}.json').writeAsString(jsonEncode({
+        'key': track(id).uniqueKey, 'size': size, 'title': id,
+        'artist': 'Artist', 'durationMs': track(id).duration.inMilliseconds,
+      }));
+      await file.setLastModified(DateTime.now().subtract(Duration(days: age)));
+      return file;
     }
-    final saved = File('${root.path}/download.mp3')..writeAsBytesSync([7]);
-    final fresh = fixture('fresh');
-    fixture('old').setLastModifiedSync(DateTime.now().subtract(const Duration(days: 8)));
-    await cache.maintain();
-    expect(cache.size.value, 3);
-    expect(await cache.replay('old', duration), isNull);
-    expect(await cache.replay('fresh', duration), fresh.uri);
-    expect(await cache.replay('fresh', const Duration(minutes: 11)), isNull);
-    await cache.maintain(clear: true);
-    expect(await cache.replay('fresh', duration), isNull);
-    expect(cache.size.value, 0);
-    expect(saved.existsSync(), isTrue);
+
+    setUp(() async {
+      root = await Directory.systemTemp.createTemp('khayaal-recent-');
+      temp = await Directory('${root.path}/recent').create();
+      cache = RecentAudioCache(root: temp, limit: 6);
+      permanent = OfflineDownloadStore(
+          directoryProvider: () async => Directory('${root.path}/downloads'));
+    });
+    tearDown(() async {
+      permanent.dispose();
+      await root.delete(recursive: true);
+    });
+
+    test('expiry and oldest-first eviction survive restart', () async {
+      final expired = await fixture('old', 8);
+      final oldest = await fixture('first', 5);
+      await fixture('second', 3);
+      await fixture('third', 1);
+      await cache.maintain();
+      expect(await expired.exists(), isFalse);
+      expect(await oldest.exists(), isFalse);
+      expect(cache.bytes.value, 6);
+      expect(cache.count.value, 2);
+      expect(await cache.replay(track('second')), isNotNull);
+      await fixture('fourth', 0);
+      final reopened = RecentAudioCache(root: temp, limit: 6);
+      await reopened.maintain();
+      expect(await reopened.replay(track('third')), isNull);
+      expect(await reopened.replay(track('second')), isNotNull);
+    });
+
+    test('hidden until promotion, then survives manual cleanup', () async {
+      final source = await fixture('one', 1);
+      final song = track('one');
+      await cache.maintain();
+      expect(await permanent.findCompleteLocalTrack(song), isNull);
+      expect(permanent.saved, isEmpty);
+      expect(await cache.replay(song), source.uri);
+      expect(await cache.promote(song, permanent, DownloadJob(song)), isTrue);
+      await permanent.refresh();
+      await cache.maintain(clear: true);
+      expect(cache.count.value, 0);
+      expect(source.existsSync(), isFalse);
+      final saved = await permanent.findCompleteLocalTrack(song);
+      expect(saved, isNotNull);
+      expect(await File.fromUri(Uri.parse(saved!.id)).readAsBytes(), [1, 2, 3]);
+      expect(await cache.promote(song, permanent, DownloadJob(song)), isFalse);
+    });
+
+    test('incomplete files and cancelled promotions are never published', () async {
+      await fixture('broken', 1, size: 4);
+      await fixture('good', 1);
+      await cache.maintain();
+      expect(await cache.replay(track('broken')), isNull);
+      final good = track('good');
+      expect(await cache.promote(good, permanent,
+          DownloadJob(good)..cancelled = true), isFalse);
+      expect(await cache.replay(good), isNotNull);
+      await permanent.refresh();
+      expect(permanent.saved, isEmpty);
+    });
   });
 }

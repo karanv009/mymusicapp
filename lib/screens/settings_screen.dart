@@ -1,3 +1,4 @@
+import '../widgets/offline_files.dart' show recentAudio;
 import '../services/artwork_cache.dart';
 import 'package:flutter/material.dart';
 import 'khayaal_about.dart';
@@ -48,10 +49,14 @@ class SettingsScreen extends StatelessWidget {
             leading: const Icon(Icons.storage_rounded, size: 26),
             title: const Text('Cache management', style: AppTheme.songTitle),
             subtitle: ListenableBuilder(
-              listenable: Listenable.merge([artworkCache.size, artworkCache.restricted]),
+              listenable: Listenable.merge([artworkCache.size, artworkCache.restricted,
+                  recentAudio.bytes, recentAudio.count, recentAudio.restricted]),
               builder: (context, _) => Text(
-                '${(artworkCache.size.value / 1000000).toStringAsFixed(1)} MB / 500 MB (audio + artwork) · Auto-clean after 7 unused days.\n'
-                '${artworkCache.restricted.value ? "New caching paused. " : ""}Downloads protected.',
+                'Temporary audio: ${recentAudio.count.value} songs · '
+                '${(recentAudio.bytes.value / 1000000).toStringAsFixed(1)} / 500 MB\n'
+                'Artwork: ${(artworkCache.size.value / 1000000).toStringAsFixed(1)} / 500 MB\n'
+                'Cleared after 7 unused days. '
+                '${artworkCache.restricted.value || recentAudio.restricted.value ? "New caching paused. " : ""}Downloads protected.',
                 style: AppTheme.songDetails),
             ),
             trailing: const Icon(Icons.delete_outline_rounded),
@@ -67,6 +72,7 @@ class SettingsScreen extends StatelessWidget {
                 ));
               if (clear != true || !context.mounted) return;
               try {
+                await recentAudio.maintain(clear: true);
                 await artworkCache.maintain(clear: true);
               scope.sourceRegistry.clearUrlCache();
               for (final source in scope.sourceRegistry.allSources) {
