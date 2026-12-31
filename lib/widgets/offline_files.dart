@@ -18,6 +18,7 @@ import 'track_tile.dart';
 import 'selected_listenable_builder.dart';
 
 part 'recent_audio.dart';
+part 'up_next_audio.dart';
 
 // Optional catalog of independently hosted files approved for offline distribution.
 // Keys are Track.uniqueKey (for example, newpipe:<videoId>). No secrets here.

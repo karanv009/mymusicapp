@@ -314,7 +314,7 @@ class _PreviewPlayer extends ChangeNotifier implements PlayerController {
   ResolvedAudioUrl? get activeResolvedUrl => null;
 
   @override
-  Future<void> playTrack(Track track, {List<Track>? contextQueue}) async {
+  Future<void> playTrack(Track track, {List<Track>? contextQueue, bool? autoFill}) async {
     final entries = contextQueue?.toList() ??
         (_queue.any((t) => t.uniqueKey == track.uniqueKey)
             ? _queue.toList()

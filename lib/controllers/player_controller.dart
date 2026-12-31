@@ -36,6 +36,11 @@ class PlayerController extends ChangeNotifier {
     _shuffleEnabled = _storage.loadShuffle();
     _repeatMode = RepeatModeOption.values[_storage.loadRepeatModeIndex()];
     _bindHandler();
+    _networkChanges = _networkService.onlineStream.listen((online) {
+      if (online) upNextAudio.resetRetries();
+      _syncUpNext(force: true);
+    });
+    _downloadStore.addListener(_downloadsChanged);
   }
 
   final MusicAudioHandler _audioHandler;
@@ -143,6 +148,7 @@ class PlayerController extends ChangeNotifier {
       _repeatMode = mapped;
       await _storage.saveRepeatModeIndex(mapped.index);
       _audioHandler.setRepeatModeState(mode);
+      _syncUpNext();
       notifyListeners();
     };
     _audioHandler.onSetShuffleMode = (mode) async {
@@ -151,6 +157,7 @@ class PlayerController extends ChangeNotifier {
       _shuffleEnabled = enabled;
       await _storage.saveShuffle(enabled);
       _audioHandler.setShuffleModeState(mode);
+      _syncUpNext();
       notifyListeners();
     };
     _audioHandler.onTrackCompleted = _handleTrackCompleted;
@@ -195,13 +202,57 @@ class PlayerController extends ChangeNotifier {
       if (playing != _isPlaying || buffering != _isBuffering) {
         _isPlaying = playing;
         _isBuffering = buffering;
+        _syncUpNext();
         notifyListeners();
       }
     });
   }
 
-  /// Plays a single track directly, optionally using [contextQueue] for Next/Previous.
-  Future<void> playTrack(Track track, {List<Track>? contextQueue}) async {
+  StreamSubscription<bool>? _networkChanges;
+  String? _upNextSignature;
+  bool _closed = false;
+  int _seeks = 0;
+  int _savedCount = -1;
+  int _jobCount = -1;
+
+  void _downloadsChanged() {
+    if (_savedCount == _downloadStore.saved.length &&
+        _jobCount == _downloadStore.jobs.length) return;
+    _savedCount = _downloadStore.saved.length;
+    _jobCount = _downloadStore.jobs.length;
+    _syncUpNext();
+  }
+
+  void _syncUpNext({bool force = false}) {
+    if (_closed || kIsWeb) return;
+    final playing = currentTrack?.uniqueKey;
+    final seen = <String>{if (playing != null) playing};
+    final next = <Track>[];
+    if (playing != null && !_shuffleEnabled) {
+      for (final t in _queue.skip(_currentIndex + 1)) {
+        if (!t.canStream || t.sourceId == 'offline' || t.sourceId == 'device' ||
+            _downloadStore.saved.containsKey(t.uniqueKey) ||
+            !RecentAudioCache.eligible(t.duration) || !seen.add(t.uniqueKey)) {
+          continue;
+        }
+        next.add(t);
+        if (next.length == UpNextAudioCache.slots) break;
+      }
+    }
+    final paused = !_isPlaying || isLoading || _seeks > 0 ||
+        !_networkService.isOnline || _repeatMode == RepeatModeOption.one ||
+        _downloadStore.jobs.isNotEmpty;
+    final signature = [paused, playing, ...next.map((t) => t.uniqueKey)].join('\u0000');
+    if (!force && signature == _upNextSignature) return;
+    _upNextSignature = signature;
+    upNextAudio.sync(next, playing, _sourceRegistry.resolveDownloadUrl,
+        paused: paused);
+  }
+
+  /// Plays a single track, optionally using [contextQueue] for Next/Previous.
+  /// [autoFill] adds related songs after the list ends.
+  Future<void> playTrack(Track track,
+      {List<Track>? contextQueue, bool? autoFill}) async {
     if (!track.canStream) {
       _emitError(
         track.isUnsupportedSource
@@ -219,7 +270,8 @@ class PlayerController extends ChangeNotifier {
     if (contextQueue != null && contextQueue.isNotEmpty) {
       final playable = contextQueue.where((t) => t.canStream).toList();
       final idx = playable.indexWhere((t) => t.uniqueKey == track.uniqueKey);
-      _startQueueSession(autoFill: RelatedSongs.autoFills(playable));
+      _startQueueSession(
+          autoFill: autoFill ?? RelatedSongs.autoFills(playable));
       _queue
         ..clear()
         ..addAll(playable.isNotEmpty ? playable : [track]);
@@ -310,6 +362,7 @@ class PlayerController extends ChangeNotifier {
     _queue.add(track);
     _audioHandler.syncQueueMetadata(_queue, _currentIndex);
     _statusMessage = 'Added "${track.title}" to queue';
+    _syncUpNext();
     notifyListeners();
   }
 
@@ -335,6 +388,7 @@ class PlayerController extends ChangeNotifier {
     _queue.insert(insertAt, track);
     _audioHandler.syncQueueMetadata(_queue, _currentIndex);
     _statusMessage = 'Will play "${track.title}" next';
+    _syncUpNext();
     notifyListeners();
   }
 
@@ -353,6 +407,7 @@ class PlayerController extends ChangeNotifier {
       _activeResolvedUrl = null;
       await _audioHandler.stop();
       _audioHandler.syncQueueMetadata(_queue, _currentIndex);
+      _syncUpNext();
       notifyListeners();
       return;
     }
@@ -367,6 +422,7 @@ class PlayerController extends ChangeNotifier {
     }
 
     _audioHandler.syncQueueMetadata(_queue, _currentIndex);
+    _syncUpNext();
     notifyListeners();
   }
 
@@ -387,6 +443,7 @@ class PlayerController extends ChangeNotifier {
     }
 
     _audioHandler.syncQueueMetadata(_queue, _currentIndex);
+    _syncUpNext();
     notifyListeners();
   }
 
@@ -410,6 +467,7 @@ class PlayerController extends ChangeNotifier {
       await _audioHandler.stop();
       _audioHandler.syncQueueMetadata(_queue, _currentIndex);
     }
+    _syncUpNext();
     notifyListeners();
   }
 
@@ -421,6 +479,7 @@ class PlayerController extends ChangeNotifier {
       _isResolvingUrl = false;
       _isBuffering = false;
       _isPlaying = false;
+      _syncUpNext();
       notifyListeners();
       await _audioHandler.cancelPreparation();
       return;
@@ -451,7 +510,14 @@ class PlayerController extends ChangeNotifier {
         : (target < Duration.zero ? Duration.zero : target);
     _position = clamped;
     notifyListeners();
-    await _audioHandler.seek(clamped);
+    _seeks++;
+    _syncUpNext();
+    try {
+      await _audioHandler.seek(clamped);
+    } finally {
+      _seeks--;
+      _syncUpNext();
+    }
   }
 
   static const _maxAutoAdded = 50;
@@ -564,6 +630,7 @@ class PlayerController extends ChangeNotifier {
       }
       if (added > 0) {
         _audioHandler.syncQueueMetadata(_queue, _currentIndex);
+        _syncUpNext();
         notifyListeners();
       }
     } catch (e) {
@@ -626,6 +693,7 @@ class PlayerController extends ChangeNotifier {
           ? AudioServiceShuffleMode.all
           : AudioServiceShuffleMode.none,
     );
+    _syncUpNext();
     notifyListeners();
   }
 
@@ -634,6 +702,7 @@ class PlayerController extends ChangeNotifier {
     _repeatMode = RepeatModeOption.values[nextIdx];
     await _storage.saveRepeatModeIndex(nextIdx);
     _audioHandler.setRepeatModeState(_toAudioServiceRepeat(_repeatMode));
+    _syncUpNext();
     notifyListeners();
   }
 
@@ -682,6 +751,7 @@ class PlayerController extends ChangeNotifier {
       await _loadCurrentTrack(autoSkipOnFailure: _queue.length > 1);
     } else {
       _isPlaying = false;
+      _syncUpNext();
       notifyListeners();
     }
   }
@@ -706,6 +776,7 @@ class PlayerController extends ChangeNotifier {
     _position = startPosition;
     _duration = track.duration;
     _bufferedPosition = Duration.zero;
+    _syncUpNext();
     notifyListeners();
 
     try {
@@ -724,9 +795,15 @@ class PlayerController extends ChangeNotifier {
     }
     if (localCopy == null && !saved && !device) {
       _cacheSession = session;
-      final cached = await recentAudio.replay(track);
-      if (session != _loadSessionId) return;
-      if (cached != null) {
+      // Try each cached copy, and delete only the one that fails to play.
+      for (final fromRecent in const [true, false]) {
+        var cached = fromRecent ? await recentAudio.replay(track) : null;
+        if (!fromRecent) {
+          final ready = await upNextAudio.find(track);
+          if (ready != null) cached = Uri.parse(ready.id);
+        }
+        if (session != _loadSessionId) return;
+        if (cached == null) continue;
         try {
           await _audioHandler.loadAndPlay(track: track, streamUrl: cached.toString(),
               startPosition: startPosition);
@@ -734,10 +811,13 @@ class PlayerController extends ChangeNotifier {
           _activeResolvedUrl = null;
           _isResolvingUrl = false;
           _recordIfReady();
+          _syncUpNext();
           notifyListeners();
           return;
         } catch (_) {
-          await recentAudio.discard(track).catchError((Object _) {});
+          if (session != _loadSessionId) return;
+          final discard = fromRecent ? recentAudio.discard : upNextAudio.discard;
+          await discard(track).catchError((Object _) {});
           if (session != _loadSessionId) return;
         }
       }
@@ -767,6 +847,7 @@ class PlayerController extends ChangeNotifier {
         _activeResolvedUrl = null;
         _isResolvingUrl = false;
         _recordIfReady();
+        _syncUpNext();
         notifyListeners();
         return;
       }
@@ -780,6 +861,7 @@ class PlayerController extends ChangeNotifier {
         _activeResolvedUrl = null;
         _isResolvingUrl = false;
         _recordIfReady();
+        _syncUpNext();
         notifyListeners();
         return;
       }
@@ -819,6 +901,7 @@ class PlayerController extends ChangeNotifier {
         _activeResolvedUrl = resolved;
         _isResolvingUrl = false;
         _recordIfReady();
+        _syncUpNext();
         notifyListeners();
         return;
       }
@@ -911,6 +994,7 @@ class PlayerController extends ChangeNotifier {
       canRetry: exception.canRetry,
       timestamp: DateTime.now(),
     );
+    _syncUpNext();
     notifyListeners();
   }
 
@@ -939,6 +1023,10 @@ class PlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _closed = true;
+    _networkChanges?.cancel();
+    _downloadStore.removeListener(_downloadsChanged);
+    upNextAudio.stop();
     _positionSub?.cancel();
     _bufferedSub?.cancel();
     _durationSub?.cancel();

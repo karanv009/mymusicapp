@@ -162,8 +162,34 @@ class RecentAudioCache {
         _active.add(worker);
         try {
           if (epoch != _epoch) return;
-          final failure = await worker.save(track,
-              resolveDownload: inCatalog ? null : resolve);
+          // Reuse the Up Next copy instead of downloading the song again.
+          final ready = await upNextAudio.find(track);
+          String? failure;
+          var copied = false;
+          if (ready != null) {
+            final source = File.fromUri(Uri.parse(ready.id));
+            final target = '${stage.path}/${source.uri.pathSegments.last}';
+            try {
+              await source.copy(target);
+              await File('${source.path}.json').copy('$target.json');
+              await worker.refresh();
+              copied = await worker.findCompleteLocalTrack(track) != null;
+              if (!copied) throw const FormatException('Incomplete cache copy');
+            } catch (_) {
+              // The source was removed midway; download it normally instead.
+              for (final path in [target, '$target.json']) {
+                final partial = File(path);
+                if (await partial.exists()) await partial.delete();
+              }
+              await worker.refresh();
+            }
+          }
+          if (epoch != _epoch || permanent.jobs.containsKey(key) ||
+              permanent.saved.containsKey(key)) return;
+          if (!copied) {
+            failure = await worker.save(track,
+                resolveDownload: inCatalog ? null : resolve);
+          }
           if (failure != null) {
             debugPrint('Temporary audio not saved: $failure');
             return;

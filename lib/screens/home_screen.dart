@@ -76,7 +76,7 @@ class HomeScreen extends StatelessWidget {
                     itemBuilder: (context, index) {
                       final track = recent[index];
                       return _RecentCard(track: track,
-                        onTap: () => scope.player.playTrack(track, contextQueue: recent),
+                        onTap: () => scope.player.playTrack(track, contextQueue: recent, autoFill: true),
                         onRemove: () => scope.library.removePlay(track));
                     },
                   ),
@@ -241,7 +241,7 @@ class _HistoryScreen extends StatelessWidget {
                     return TrackTile(
                       track: track,
                       onTap: () {
-                        scope.player.playTrack(track, contextQueue: tracks);
+                        scope.player.playTrack(track, contextQueue: tracks, autoFill: true);
                         if (track.canStream) PlayerScreen.open(context);
                       },
                     );
