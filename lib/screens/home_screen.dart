@@ -1,3 +1,4 @@
+import '../widgets/listening_home.dart';
 import '../widgets/shimmer_placeholder.dart';
 import '../widgets/mini_player.dart';
 import 'player_screen.dart';
@@ -27,7 +28,7 @@ class HomeScreen extends StatelessWidget {
       builder: (context, _) {
         final home = scope.home;
         final recent = List<Track>.of(scope.library.recent);
-        final recommended = home.recommendedTracks;
+        final recommended = home.recommendedTracks.take(7).toList();
         final trending = home.popularTracks;
         final hour = DateTime.now().hour;
         return RefreshIndicator(
@@ -51,6 +52,7 @@ class HomeScreen extends StatelessWidget {
                     style: AppTheme.editorial.copyWith(fontSize: 27)),
                 ]),
               )),
+              const SliverToBoxAdapter(child: ListeningHome()),
               SliverToBoxAdapter(child: _FeedHeading(
                 title: 'Recently Played',
                 action: TextButton(

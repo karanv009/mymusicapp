@@ -1,3 +1,6 @@
+import '../services/listening.dart';
+import '../widgets/offline_files.dart';
+import '../widgets/khayaal_mascot.dart';
 import 'player_screen.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import '../services/voice_search.dart'
@@ -21,6 +24,7 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
+  bool typing = false;
   final TextEditingController _input = TextEditingController();
 
   static const List<({String label, String query, Color color})> _moods = [
@@ -75,6 +79,8 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _runQuickSearch(String query) {
+    typing = false;
+    FocusScope.of(context).unfocus();
     _input.text = query;
     _input.selection = TextSelection.collapsed(offset: query.length);
     AppScope.of(context).library.rememberQuery(query);
@@ -94,6 +100,12 @@ class _SearchScreenState extends State<SearchScreen> {
             listenable: Listenable.merge([scope.search, scope.library]),
             builder: (context, _) {
               final search = scope.search;
+              final hints = typing ? suggestions(_input.text, [
+                ...scope.library.queries,
+                for (final t in [...scope.library.recent, ...scope.library.likedTracks,
+                  ...offlineDownloads.saved.values, ...scope.home.popularTracks,
+                  ...scope.home.recommendedTracks, ...search.tracks]) ...[t.title, t.artistName],
+              ]) : <String>[];
 
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -129,10 +141,12 @@ class _SearchScreenState extends State<SearchScreen> {
                       textInputAction: TextInputAction.search,
                       onChanged: (value) {
                         if (_listening) cancelVoice();
+                        typing = value.trim().isNotEmpty;
                         search.onQueryChanged(value);
                       },
                       onSubmitted: (value) {
                         FocusScope.of(context).unfocus();
+                        typing = false;
                         scope.library.rememberQuery(value);
                         search.search(value);
                       },
@@ -156,6 +170,17 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
+                  if (hints.isNotEmpty)
+                    SizedBox(height: 42, child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      itemCount: hints.length,
+                      separatorBuilder: (_, i) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) => ActionChip(
+                        label: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 205),
+                          child: Text(hints[i], maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        onPressed: () => _runQuickSearch(hints[i]),
+                      ))),
                   Expanded(
                     child: _buildBody(context, search),
                   ),
@@ -174,8 +199,7 @@ class _SearchScreenState extends State<SearchScreen> {
       return Center(child: SingleChildScrollView(
         padding: const EdgeInsets.all(12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Image.asset('assets/stitch/searching.png', width: 132, height: 132,
-              excludeFromSemantics: true),
+          const KhayaalMascot('assets/stitch/searching.png', 132),
           const SizedBox(height: 12),
           const Text('Finding your next Khayaal...',
               style: TextStyle(color: AppTheme.textSecondary)),

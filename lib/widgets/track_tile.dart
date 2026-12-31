@@ -1,3 +1,4 @@
+import '../widgets/listening_controls.dart';
 import 'package:flutter/material.dart';
 import '../controllers/app_scope.dart';
 import '../core/theme/app_theme.dart';
@@ -11,10 +12,20 @@ import 'track_options_sheet.dart';
 class TrackTile extends StatefulWidget {
   const TrackTile({
     super.key, required this.track, required this.onTap,
-    this.trailing, this.onRemove, this.showLikeButton = true, this.indexNumber,
+    this.compactTitle = false, this.trailing, this.onRemove, this.showLikeButton = true, this.indexNumber,
   });
 
+  final bool compactTitle;
   final Track track;
+
+  String get displayTitle {
+    if (!compactTitle) return track.title;
+    final short = track.title.split(RegExp(
+      r'\s*[\[(]official\s+(?:music\s+)?(?:video|audio)\s*[\])]',
+      caseSensitive: false,
+    )).first.trim();
+    return short.isEmpty ? track.title : short;
+  }
   final VoidCallback onTap;
   final Widget? trailing;
   final VoidCallback? onRemove;
@@ -114,7 +125,7 @@ class _TrackTileState extends State<TrackTile> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(track.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    Text(widget.displayTitle, maxLines: widget.compactTitle ? 1 : 2, overflow: TextOverflow.ellipsis,
                       style: AppTheme.songTitle),
                     const SizedBox(height: 4),
                     Text(track.artistName, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -129,13 +140,7 @@ class _TrackTileState extends State<TrackTile> {
                     style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
                 ],
                 if (widget.showLikeButton)
-                  IconButton(
-                    onPressed: () => scope.library.toggleLike(track),
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                      color: isLiked ? AppTheme.error : AppTheme.textSecondary, size: 20),
-                    tooltip: isLiked ? 'Remove from favourites' : 'Add to favourites',
-                  ),
+                  HeartButton(liked: isLiked, size: 20, toggle: () => scope.library.toggleLike(track)),
                 widget.trailing ?? IconButton(
                   onPressed: () => showTrackOptionsSheet(context, track: track,
                     onRemoveFromPlaylist: widget.onRemove),

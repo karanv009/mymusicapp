@@ -5,13 +5,20 @@ import '../controllers/app_scope.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/formatters.dart';
 import 'artwork_image.dart';
-import 'khayaal_chrome.dart';
+
 import 'selected_listenable_builder.dart';
 
 Future<void> showQueueSheet(BuildContext context) {
-  return Navigator.of(context).push(MaterialPageRoute<void>(
-    builder: (_) => const KhayaalPage(body: _QueuePage()),
-  ));
+  final scope = AppScope.of(context);
+  return showModalBottomSheet<void>(
+    context: context, isScrollControlled: true, useSafeArea: true,
+    showDragHandle: true, backgroundColor: AppTheme.background,
+    builder: (_) => AppScope(player: scope.player, library: scope.library,
+      home: scope.home, search: scope.search, networkService: scope.networkService,
+      sourceRegistry: scope.sourceRegistry,
+      child: const FractionallySizedBox(heightFactor: .84,
+        child: SafeArea(top: false, child: _QueuePage()))),
+  );
 }
 
 class _QueuePage extends StatelessWidget {
@@ -28,11 +35,15 @@ class _QueuePage extends StatelessWidget {
       builder: (context, value, _) {
         final (queue, currentIndex) = value;
 
+        final occurrences = <String, int>{};
+        final keys = [for (final track in queue)
+          ValueKey((track.uniqueKey, occurrences.update(track.uniqueKey,
+              (v) => v + 1, ifAbsent: () => 0)))];
         return Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 3, 16, 10),
             child: Row(children: [
-              const BackButton(),
+              const CloseButton(),
               Expanded(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -53,7 +64,9 @@ class _QueuePage extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     buildDefaultDragHandles: false,
                     itemCount: queue.length,
-                    onReorder: player.reorderQueue,
+                    onReorder: (from, to) {
+                      if (identical(queue, player.queue)) player.reorderQueue(from, to);
+                    },
                     proxyDecorator: (child, index, animation) => Material(
                       color: AppTheme.selectedSurface,
                       borderRadius: BorderRadius.circular(14),
@@ -64,7 +77,7 @@ class _QueuePage extends StatelessWidget {
                       final track = queue[index];
                       final current = index == currentIndex;
                       return Padding(
-                        key: ValueKey('${track.uniqueKey}_$index'),
+                        key: keys[index],
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Material(
                           color: current ? AppTheme.selectedSurface : AppTheme.surface,

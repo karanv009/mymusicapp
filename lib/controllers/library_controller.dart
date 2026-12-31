@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../services/listening.dart';
 import '../models/song_identity.dart';
 import 'package:flutter/foundation.dart';
 import '../models/music_collection.dart';
@@ -38,13 +40,23 @@ class LibraryController extends ChangeNotifier {
     if (!demo) await _storage.saveQueries(queries);
   }
 
+  int resumeMs(Track t) => _storage.resumeMs(t);
+  List<Track> mixFor(int day) => _storage.mixFor(day);
+  Map<String,int> get counts => _storage.counts;
+  Future<void> storeMix(int day, List<Track> tracks) => _storage.storeMix(day, tracks);
+
   Future<void> rememberPlay(Track track) async {
+    if (!demo) {
+      unawaited(_storage.recordKeys([mixKey(track), songIdentity(track)].toSet().toList()));
+    }
     recent = uniqueHistory([track, ...recent]);
     notifyListeners();
     if (!demo) await _storage.saveRecent(recent);
   }
 
   Future<void> removePlay([Track? track]) async {
+    if (!demo && track == null) await _storage.clearListening();
+    if (!demo && track != null) await _storage.checkpoint(track, 0);
     recent = track == null ? [] :
         recent.where((t) => t.uniqueKey != track.uniqueKey).toList();
     notifyListeners();

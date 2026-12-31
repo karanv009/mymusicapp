@@ -1,3 +1,4 @@
+import '../widgets/listening_controls.dart';
 import 'package:flutter/material.dart';
 import '../controllers/app_scope.dart';
 import '../core/theme/app_theme.dart';
@@ -31,9 +32,9 @@ class MiniPlayer extends StatelessWidget {
           direction: DismissDirection.horizontal,
           confirmDismiss: (direction) async {
             if (direction == DismissDirection.startToEnd) {
-              await scope.player.skipToPrevious();
+              await scope.player.swipeTrack(false);
             } else {
-              await scope.player.skipToNext();
+              await scope.player.swipeTrack(true);
             }
             return false;
           },
@@ -102,13 +103,7 @@ class MiniPlayer extends StatelessWidget {
                               ],
                             ),
                           ),
-                          IconButton(
-                            tooltip: liked ? 'Remove from favourites' : 'Add to favourites',
-                            onPressed: () => scope.library.toggleLike(track),
-                            icon: Icon(liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                              size: 20, color: liked ? const Color(0xffff4859) : AppTheme.textSecondary),
-                            visualDensity: VisualDensity.compact,
-                          ),
+                          HeartButton(liked: liked, size: 20, toggle: () => scope.library.toggleLike(track)),
                           IconButton(
                             onPressed: scope.player.togglePlayPause,
                             style: IconButton.styleFrom(

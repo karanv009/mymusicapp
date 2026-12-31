@@ -1,3 +1,4 @@
+import '../widgets/listening_controls.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../controllers/app_scope.dart';
@@ -51,6 +52,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     onVerticalDragCancel: () => _downDrag = 0,
     onVerticalDragEnd: (details) {
       final velocity = details.primaryVelocity ?? 0;
+      if (_downDrag < -75 || (_downDrag < -20 && velocity < -650)) {
+        _downDrag = 0;
+        showQueueSheet(context);
+        return;
+      }
       final dismiss = _downDrag > 85 || (_downDrag > 20 && velocity > 650);
       _downDrag = 0;
       if (dismiss && mounted) Navigator.of(context).maybePop();
@@ -136,7 +142,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               ),
                             ])),
                             const SizedBox(height: 12),
-                            _swipeToMinimize(Hero(
+                            _swipeToMinimize(SwipeCover(player: player, size: artworkSize, child: Hero(
                               tag: 'player_artwork',
                               child: RepaintBoundary(
                                 child: Container(
@@ -151,7 +157,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   ),
                                 ),
                               ),
-                            )),
+                            ))),
                             const SizedBox(height: 16),
                             if (error != null)
                               Padding(
@@ -188,12 +194,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   ),
                                 ],
                               )),
-                              IconButton(
-                                onPressed: () => scope.library.toggleLike(track),
-                                icon: Icon(isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                                  color: isLiked ? AppTheme.error : AppTheme.textPrimary, size: 28),
-                                tooltip: isLiked ? 'Unlike' : 'Like song',
-                              ),
+                              HeartButton(liked: isLiked, size: 28, toggle: () => scope.library.toggleLike(track)),
                               PlayerDownloadButton(track: track),
                             ]),
                             const SizedBox(height: 8),

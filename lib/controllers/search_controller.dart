@@ -54,7 +54,7 @@ class MusicSearchController extends ChangeNotifier {
       return;
     }
 
-    _debounce = Timer(const Duration(milliseconds: 450), () {
+    _debounce = Timer(const Duration(milliseconds: 300), () {
       search(trimmed);
     });
     notifyListeners();

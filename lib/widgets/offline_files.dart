@@ -1,3 +1,4 @@
+import '../services/listening.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -792,7 +793,8 @@ class _PlayerDownloadButtonState extends State<PlayerDownloadButton> {
 
 /// Sliver UI for saved files. Only visible song rows are mounted.
 class OfflineFilesSliver extends StatefulWidget {
-  const OfflineFilesSliver({super.key});
+  const OfflineFilesSliver({super.key, this.query = ''});
+  final String query;
   @override
   State<OfflineFilesSliver> createState() => _OfflineFilesState();
 }
@@ -895,14 +897,14 @@ class _OfflineFilesState extends State<OfflineFilesSliver> {
                 icon: const Icon(Icons.close),
               ),
             ),
-          if (offlineDownloads.saved.isEmpty &&
+          if (widget.query.isEmpty && offlineDownloads.saved.isEmpty &&
               offlineDownloads.jobs.isEmpty && offlineDownloads.error == null)
             const ListTile(title: Text('No downloads yet')),
         ]),
       )),
       SelectedListenableBuilder<List<Track>>(
         listenable: offlineDownloads,
-        select: () => offlineDownloads.saved.values.toList(),
+        select: () => offlineDownloads.saved.values.where((t) => matchesTrack(t, widget.query)).toList(),
         equals: (a, b) => listEquals(a, b),
         builder: (context, files, _) => SliverList.builder(
           itemCount: files.length,
@@ -912,17 +914,27 @@ class _OfflineFilesState extends State<OfflineFilesSliver> {
               key: ValueKey(track.uniqueKey),
               track: track,
               showLikeButton: false,
-              trailing: IconButton(
-                tooltip: 'Delete offline copy',
-                onPressed: () => remove(track),
-                icon: const Icon(Icons.delete_outline),
+              compactTitle: true,
+              trailing: PopupMenuButton<String>(
+                tooltip: 'More options',
+                icon: const Icon(Icons.more_vert_rounded),
+                onSelected: (action) {
+                  if (action == 'next') player.playNext(track);
+                  if (action == 'queue') player.addToQueue(track);
+                  if (action == 'delete') remove(track);
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'next', child: Text('Play next')),
+                  PopupMenuItem(value: 'queue', child: Text('Add to queue')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete offline copy')),
+                ],
               ),
-              onTap: () => player.playTrack(track, contextQueue: files),
+              onTap: () => player.playTrack(track, contextQueue: files, autoFill: widget.query.isEmpty ? null : false),
             );
           },
         ),
       ),
-      if (!kIsWeb) const SliverToBoxAdapter(child: Divider()),
+      if (!kIsWeb) const SliverToBoxAdapter(child: Divider(color: Colors.white12, thickness: 1)),
     ]);
   }
 }

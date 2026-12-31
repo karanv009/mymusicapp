@@ -7,6 +7,45 @@ import '../models/track.dart';
 ///
 /// History is kept locally and can be cleared separately.
 class StorageService {
+  int resumeMs(Track t) => _prefs.getString('resumeId') == t.uniqueKey
+      ? _prefs.getInt('resumeMs') ?? 0 : 0;
+  Future<void> checkpoint(Track t, int ms) async {
+    if (ms <= 0 && resumeMs(t) == 0) return;
+    final writes = <Future<bool>>[
+      if (_prefs.getString('resumeId') != t.uniqueKey)
+        _prefs.setString('resumeId', t.uniqueKey),
+      _prefs.setInt('resumeMs', ms),
+    ];
+    await Future.wait(writes);
+  }
+
+  Map<String, int> get counts {
+    try {
+      return Map<String, int>.from(jsonDecode(_prefs.getString('mixCounts') ?? '{}') as Map);
+    } catch (_) { return {}; }
+  }
+
+  Future<void> recordKeys(List<String> keys) async {
+    final map = counts;
+    for (final key in keys) {
+      map[key] = (map.remove(key) ?? 0) + 1;
+    }
+    while (map.length > 4000) { map.remove(map.keys.first); }
+    await _prefs.setString('mixCounts', jsonEncode(map));
+  }
+
+  List<Track> mixFor(int day) => _prefs.getInt('mixDay') == day ?
+      _loadTrackList('mixTracks') : [];
+  Future<void> storeMix(int day, List<Track> tracks) async {
+    await _saveTrackList('mixTracks', tracks);
+    await _prefs.setInt('mixDay', day);
+  }
+  Future<void> clearListening() async {
+    for (final key in ['mixCounts','mixTracks','mixDay','resumeId','resumeMs']) {
+      await _prefs.remove(key);
+    }
+  }
+
   StorageService(this._prefs);
 
   static const String _likedTracksKey = 'liked_tracks_v1';

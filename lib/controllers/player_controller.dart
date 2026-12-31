@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../services/listening.dart' show movedCurrentIndex;
 import 'dart:math';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
@@ -73,12 +74,29 @@ class PlayerController extends ChangeNotifier {
   int _cacheSession = -1;
   int _loadSessionId = 0;
 
+  int _lastBucket = -1;
+  final resumeChanges = ValueNotifier<int>(0);
+  void _checkpoint(Duration pos, {bool finished = false}) {
+    final track = currentTrack;
+    if (_closed || track == null || _recorded != _loadSessionId || _isResolvingUrl) return;
+    final total = duration.inMilliseconds;
+    final ms = pos.inMilliseconds;
+    final done = finished || (total > 0 && (ms >= total * .95 || total - ms < 6000));
+    final bucket = done ? -2 : ms ~/ 5000;
+    if (_lastBucket == bucket && !finished) return;
+    _lastBucket = bucket;
+    if (!done && ms < 5000) return;
+    unawaited(_storage.checkpoint(track, done ? 0 : ms));
+    resumeChanges.value++;
+  }
+
   void _recordIfReady() {
     final track = currentTrack;
     if (onStarted == null || track == null || _recorded == _loadSessionId || _isResolvingUrl ||
         !_audioHandler.isPlaying ||
         _audioHandler.player.processingState != ja.ProcessingState.ready) return;
     _recorded = _loadSessionId;
+    _lastBucket = -1;
     onStarted?.call(track);
     if (_cacheSession == _loadSessionId && RecentAudioCache.eligible(duration)) {
       unawaited(recentAudio.remember(track, _downloadStore,
@@ -173,6 +191,7 @@ class PlayerController extends ChangeNotifier {
 
     _positionSub = _audioHandler.positionStream.listen((pos) {
       _position = pos;
+      if (_isPlaying && !_closed) _checkpoint(pos);
       final now = DateTime.now();
       if (now.difference(_lastPositionNotify).inMilliseconds >= 200) {
         _lastPositionNotify = now;
@@ -198,6 +217,10 @@ class PlayerController extends ChangeNotifier {
       // Keep pause available while the engine is rebuffering.
       final playing =
           state.playing && state.processingState != ja.ProcessingState.completed;
+      if (!playing && _isPlaying && state.processingState == ja.ProcessingState.ready) {
+        _lastBucket = -1;
+        _checkpoint(_position);
+      }
       if (playing && !buffering) _recordIfReady();
       if (playing != _isPlaying || buffering != _isBuffering) {
         _isPlaying = playing;
@@ -252,7 +275,7 @@ class PlayerController extends ChangeNotifier {
   /// Plays a single track, optionally using [contextQueue] for Next/Previous.
   /// [autoFill] adds related songs after the list ends.
   Future<void> playTrack(Track track,
-      {List<Track>? contextQueue, bool? autoFill}) async {
+      {List<Track>? contextQueue, bool? autoFill, Duration startPosition = Duration.zero}) async {
     if (!track.canStream) {
       _emitError(
         track.isUnsupportedSource
@@ -291,13 +314,14 @@ class PlayerController extends ChangeNotifier {
     }
 
     _audioHandler.syncQueueMetadata(_queue, _currentIndex);
-    await _loadCurrentTrack(autoSkipOnFailure: contextQueue != null && _queue.length > 1);
+    await _loadCurrentTrack(startPosition: startPosition, autoSkipOnFailure: contextQueue != null && _queue.length > 1);
   }
 
   Future<void> playQueue(
     List<Track> tracks, {
     int startIndex = 0,
     bool shuffle = false,
+    bool? autoFill,
   }) async {
     final playable = tracks.where((t) => t.canStream).toList();
     if (playable.isEmpty) {
@@ -311,7 +335,7 @@ class PlayerController extends ChangeNotifier {
     }
 
     _startQueueSession(
-        autoFill: playable.every((t) => t.sourceId == 'offline'));
+        autoFill: autoFill ?? playable.every((t) => t.sourceId == 'offline'));
     _queue
       ..clear()
       ..addAll(playable);
@@ -431,16 +455,16 @@ class PlayerController extends ChangeNotifier {
     if (newIndex > oldIndex) newIndex--;
     if (newIndex < 0 || newIndex >= _queue.length || oldIndex == newIndex) return;
 
+    _queueSession++;
+    if (_shuffleEnabled) {
+      _shuffleEnabled = false;
+      unawaited(_storage.saveShuffle(false));
+      _audioHandler.setShuffleModeState(AudioServiceShuffleMode.none);
+    }
     final moved = _queue.removeAt(oldIndex);
     _queue.insert(newIndex, moved);
 
-    if (_currentIndex == oldIndex) {
-      _currentIndex = newIndex;
-    } else if (oldIndex < _currentIndex && newIndex >= _currentIndex) {
-      _currentIndex--;
-    } else if (oldIndex > _currentIndex && newIndex <= _currentIndex) {
-      _currentIndex++;
-    }
+    _currentIndex = movedCurrentIndex(_currentIndex, oldIndex, newIndex);
 
     _audioHandler.syncQueueMetadata(_queue, _currentIndex);
     _syncUpNext();
@@ -449,6 +473,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> clearQueue({bool keepCurrent = true}) async {
     final current = currentTrack;
+    _startQueueSession(autoFill: false);
     if (keepCurrent && current != null) {
       _queue
         ..clear()
@@ -536,16 +561,17 @@ class PlayerController extends ChangeNotifier {
 
   /// Fills Up Next: saved matches first, then related songs from the internet.
   Future<void> _extendQueue() async {
-    if (_currentIndex < 0) return;
+    if (!_autoFill || currentTrack == null || _repeatMode != RepeatModeOption.off) return;
     final seed = _queue[_currentIndex];
     final session = _queueSession;
-    final request = '$session ${seed.uniqueKey}';
+    final generation = _loadSessionId;
+    final request = '$session $generation ${seed.uniqueKey}';
     if (_relatedSeed == request) return;
     _relatedSeed = request;
     // The listener may have started a different queue while we waited.
     bool stale() =>
-        session != _queueSession ||
-        !_queue.any((t) => t.uniqueKey == seed.uniqueKey);
+        generation != _loadSessionId || session != _queueSession ||
+        _closed || currentTrack?.uniqueKey != seed.uniqueKey;
     try {
       await _downloadStore.ready;
       final downloads = Map<String, Track>.of(_downloadStore.saved);
@@ -595,7 +621,7 @@ class PlayerController extends ChangeNotifier {
         _autoAdded++;
       }
 
-      if (stale()) return;
+      if (stale() || !wantsSongs()) return;
       final saved = downloads.entries.toList()
         ..sort((a, b) => score(b).compareTo(score(a)));
       if (offline) {
@@ -661,6 +687,18 @@ class PlayerController extends ChangeNotifier {
     _currentIndex = nextIndex;
     _audioHandler.syncQueueMetadata(_queue, _currentIndex);
     await _loadCurrentTrack(autoSkipOnFailure: _queue.length > 1);
+  }
+
+  Future<void> swipeTrack(bool forward) async {
+    if (forward) {
+      if (hasNext && (_queue.length > 1 || _repeatMode == RepeatModeOption.all)) {
+        await skipToNext();
+      }
+    } else if (_currentIndex > 0) {
+      await jumpToQueueIndex(_currentIndex - 1);
+    } else if (_repeatMode == RepeatModeOption.all && _queue.isNotEmpty) {
+      await jumpToQueueIndex(_queue.length - 1);
+    }
   }
 
   Future<void> skipToPrevious() async {
@@ -731,6 +769,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _handleTrackCompleted() async {
+    _checkpoint(Duration.zero, finished: true);
     if (_queue.isEmpty) return;
     if (_repeatMode == RepeatModeOption.one) {
       await seek(Duration.zero);
@@ -765,11 +804,11 @@ class PlayerController extends ChangeNotifier {
     bool autoSkipOnFailure = false,
     int skippedCount = 0,
   }) async {
-    unawaited(_extendQueue());
     final track = currentTrack;
     if (track == null) return;
 
     final session = ++_loadSessionId;
+    unawaited(_extendQueue());
     _lastError = null;
     _isPlaying = false;
     _isResolvingUrl = true;
@@ -1024,6 +1063,7 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    resumeChanges.dispose();
     _networkChanges?.cancel();
     _downloadStore.removeListener(_downloadsChanged);
     upNextAudio.stop();

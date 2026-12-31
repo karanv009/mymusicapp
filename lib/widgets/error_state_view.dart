@@ -1,3 +1,4 @@
+import '../widgets/khayaal_mascot.dart';
 import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 
@@ -27,8 +28,7 @@ class ErrorStateView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (offline)
-              Image.asset('assets/stitch/no_internet.gif', width: 144, height: 144,
-                excludeFromSemantics: true)
+              const KhayaalMascot('assets/stitch/no_internet.gif', 144)
             else Container(
               width: 68,
               height: 68,
