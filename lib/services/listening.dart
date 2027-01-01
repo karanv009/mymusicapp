@@ -64,7 +64,7 @@ List<Track> dailyMix(List<Track> familiar, List<Track> candidates,
     Set<String> heard, int day, Map<String, int> plays) {
   final rng = Random(day);
   final ids = <String>{}, titles = <String>{};
-  bool accept(Track t) => t.canStream && ids.add(mixKey(t)) && titles.add(songIdentity(t));
+  bool accept(Track t) => t.canStream && t.fitsSuggestions && ids.add(mixKey(t)) && titles.add(songIdentity(t));
   final known = familiar.where(accept).toList()..shuffle(rng);
   final artists = known.map((t) => normalized(t.artistName)).toSet();
   final fresh = candidates.where((t) => !heard.contains(mixKey(t)) &&

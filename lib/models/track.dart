@@ -50,6 +50,12 @@ class Track {
   final String? sourcePageUrl;
 
   /// Globally unique key combining source and track ID.
+  /// Home, Daily Mix and Up Next skip anything over 30 minutes, and online
+  /// videos of unknown length (usually live streams). Search shows everything.
+  bool get fitsSuggestions =>
+      duration <= const Duration(minutes: 30) &&
+      (duration > Duration.zero || !isYouTube);
+
   String get uniqueKey => '$sourceId:$id';
 
   bool get isUnsupportedSource => sourceId == 'internet_archive';

@@ -124,7 +124,8 @@ class _ListeningHomeState extends State<ListeningHome> {
     }
     return [
       for (final t in mix)
-        if (t.sourceId != 'offline' || local.any((v) => v.id == t.id))
+        if (t.fitsSuggestions &&
+            (t.sourceId != 'offline' || local.any((v) => v.id == t.id)))
           saved[t.uniqueKey] ?? t,
     ];
   }

@@ -81,11 +81,19 @@ class AudioSourceRegistry {
     return source.getRelatedTracks(track);
   }
 
-  Future<List<Track>> getPopularTracks({int limit = 7}) =>
-      browseSource.getPopularTracks(limit: limit);
+  // Ask for extra results so filtering long videos still fills the section.
+  Future<List<Track>> getPopularTracks({int limit = 7}) async =>
+      (await browseSource.getPopularTracks(limit: limit * 3))
+          .where((t) => t.fitsSuggestions)
+          .take(limit)
+          .toList();
 
-  Future<List<Track>> getRecommendedTracks({String? genre, int limit = 7}) =>
-      browseSource.getRecommendedTracks(genre: genre, limit: limit);
+  Future<List<Track>> getRecommendedTracks(
+          {String? genre, int limit = 7}) async =>
+      (await browseSource.getRecommendedTracks(genre: genre, limit: limit * 3))
+          .where((t) => t.fitsSuggestions)
+          .take(limit)
+          .toList();
 
   Future<List<MusicCollection>> getFeaturedPlaylists({int limit = 15}) =>
       browseSource.getFeaturedPlaylists(limit: limit);

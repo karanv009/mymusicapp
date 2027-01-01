@@ -614,7 +614,7 @@ class PlayerController extends ChangeNotifier {
       var added = 0;
       void add(Track track) {
         if (!track.canStream && track.sourceId != 'offline') return;
-        if (_autoAdded >= _maxAutoAdded) return;
+        if (_autoAdded >= _maxAutoAdded || !track.fitsSuggestions) return;
         if (_queue.any((t) => RelatedSongs.sameSong(t, track))) return;
         _queue.add(track);
         added++;
