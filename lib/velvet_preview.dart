@@ -314,7 +314,7 @@ class _PreviewPlayer extends ChangeNotifier implements PlayerController {
   ResolvedAudioUrl? get activeResolvedUrl => null;
 
   @override
-  Future<void> playTrack(Track track, {List<Track>? contextQueue, bool? autoFill}) async {
+  Future<void> playTrack(Track track, {List<Track>? contextQueue, bool? autoFill, Duration startPosition = Duration.zero}) async {
     final entries = contextQueue?.toList() ??
         (_queue.any((t) => t.uniqueKey == track.uniqueKey)
             ? _queue.toList()
@@ -322,9 +322,10 @@ class _PreviewPlayer extends ChangeNotifier implements PlayerController {
     if (!entries.any((t) => t.uniqueKey == track.uniqueKey)) entries.add(track);
     _queue..clear()..addAll(entries);
     await jumpToQueueIndex(_queue.indexWhere((t) => t.uniqueKey == track.uniqueKey));
+    if (startPosition > Duration.zero) await seek(startPosition);
   }
   @override
-  Future<void> playQueue(List<Track> tracks, {int startIndex = 0, bool shuffle = false}) async {
+  Future<void> playQueue(List<Track> tracks, {int startIndex = 0, bool shuffle = false, bool? autoFill}) async {
     if (tracks.isEmpty) return;
     final entries = tracks.toList();
     if (shuffle) entries.shuffle();

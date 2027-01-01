@@ -23,6 +23,9 @@ class MusicAudioHandler extends BaseAudioHandler
     _init();
   }
 
+  // Per-handler hook also covers notification and Bluetooth actions.
+  static final recoveryIntent = Expando<void Function(bool)>();
+
   static const Duration skipToPreviousThreshold = Duration(seconds: 5);
   static const bool useProxyForRequestHeaders = false;
   static const MethodChannel _audioEffectsChannel =
@@ -90,6 +93,9 @@ class MusicAudioHandler extends BaseAudioHandler
     // Handle phone calls, alarms, assistant prompts, and navigation audio.
     _interruptionSub = session.interruptionEventStream.listen((event) {
       if (event.begin) {
+        if (event.type != AudioInterruptionType.duck) {
+          recoveryIntent[this]?.call(false);
+        }
         switch (event.type) {
           case AudioInterruptionType.duck:
             _preDuckVolume ??= _player.volume;
@@ -270,6 +276,7 @@ class MusicAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> play() async {
+    recoveryIntent[this]?.call(true);
     _resumeAfterInterruption = false;
     final generation = ++_generation;
     await _audioSession?.setActive(true);
@@ -278,12 +285,14 @@ class MusicAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> pause() async {
+    recoveryIntent[this]?.call(false);
     _generation++;
     await _player.pause();
   }
 
   @override
   Future<void> stop() async {
+    recoveryIntent[this]?.call(false);
     _resumeAfterInterruption = false;
     _preDuckVolume = null;
     await cancelPreparation();

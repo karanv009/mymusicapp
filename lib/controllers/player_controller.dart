@@ -37,8 +37,14 @@ class PlayerController extends ChangeNotifier {
     _shuffleEnabled = _storage.loadShuffle();
     _repeatMode = RepeatModeOption.values[_storage.loadRepeatModeIndex()];
     _bindHandler();
+    MusicAudioHandler.recoveryIntent[_audioHandler] = _setIntent;
     _networkChanges = _networkService.onlineStream.listen((online) {
-      if (online) upNextAudio.resetRetries();
+      if (online) {
+        upNextAudio.resetRetries();
+        if (_retryTimer != null) _scheduleRecovery(soon: true);
+      } else if (_wantPlayback && _activeResolvedUrl != null) {
+        _watchStall();
+      }
       _syncUpNext(force: true);
     });
     _downloadStore.addListener(_downloadsChanged);
@@ -190,6 +196,13 @@ class PlayerController extends ChangeNotifier {
     _audioHandler.setRepeatModeState(_toAudioServiceRepeat(_repeatMode));
 
     _positionSub = _audioHandler.positionStream.listen((pos) {
+      if (!_isResolvingUrl && pos > _position && _isPlaying) {
+        _lastProgress = pos;
+        if (_retryTimer != null && !_isBuffering) {
+          _cancelRecovery();
+        }
+        if (pos > _attemptStart + const Duration(seconds: 8)) _attempts = 0;
+      }
       _position = pos;
       if (_isPlaying && !_closed) _checkpoint(pos);
       final now = DateTime.now();
@@ -222,6 +235,10 @@ class PlayerController extends ChangeNotifier {
         _checkpoint(_position);
       }
       if (playing && !buffering) _recordIfReady();
+      if (!_isResolvingUrl && _wantPlayback && _activeResolvedUrl != null &&
+          (buffering || (!playing && state.processingState != ja.ProcessingState.completed))) {
+        _watchStall();
+      }
       if (playing != _isPlaying || buffering != _isBuffering) {
         _isPlaying = playing;
         _isBuffering = buffering;
@@ -246,13 +263,74 @@ class PlayerController extends ChangeNotifier {
     _syncUpNext();
   }
 
+  // Plan the same shuffle sequence used by Next and by preloading.
+  final List<int> _voiceOrder = [];
+  List<Track> _plannedQueue = const [];
+  int _plannedAt = -1;
+
+  List<int> _shuffleOrder() {
+    if (_plannedAt != _currentIndex || !identical(_plannedQueue, queue) ||
+        _voiceOrder.isEmpty) {
+      _plannedAt = _currentIndex;
+      _plannedQueue = queue;
+      _voiceOrder
+        ..clear()
+        ..addAll(List.generate(_queue.length, (i) => i)
+            .where((i) => i != _currentIndex))
+        ..shuffle(_random);
+    }
+    return _voiceOrder;
+  }
+
+  Future<void> reshuffleUpcoming() async {
+    _voiceOrder.clear();
+    if (!_shuffleEnabled) {
+      await toggleShuffle();
+    } else {
+      _syncUpNext(force: true);
+      notifyListeners();
+    }
+  }
+
+  Future<bool> pauseForVoice() async {
+    if (isLoading || !_audioHandler.isPlaying) return false;
+    await _audioHandler.pause();
+    return true;
+  }
+
+  Future<void> resumeForVoice(Track original) async {
+    if (!_closed && identical(currentTrack, original) &&
+        !_audioHandler.isPlaying && !_isResolvingUrl) {
+      await _audioHandler.play();
+    }
+  }
+
+  Future<void> replaceVoiceTrack(int index, Track replacement) async {
+    if (index < _currentIndex || index < 0 ||
+        index >= _queue.length || !replacement.canStream) return;
+    _queueSession++;
+    _queue[index] = replacement;
+    _audioHandler.syncQueueMetadata(_queue, _currentIndex);
+    if (index == _currentIndex) {
+      await _loadCurrentTrack(autoSkipOnFailure: false);
+    } else {
+      _syncUpNext(force: true);
+      notifyListeners();
+      unawaited(_extendQueue());
+    }
+  }
+
   void _syncUpNext({bool force = false}) {
     if (_closed || kIsWeb) return;
     final playing = currentTrack?.uniqueKey;
     final seen = <String>{if (playing != null) playing};
     final next = <Track>[];
-    if (playing != null && !_shuffleEnabled) {
-      for (final t in _queue.skip(_currentIndex + 1)) {
+    if (!_shuffleEnabled) _voiceOrder.clear();
+    if (playing != null) {
+      final upcoming = _shuffleEnabled
+          ? _shuffleOrder().map((i) => _queue[i])
+          : _queue.skip(_currentIndex + 1);
+      for (final t in upcoming) {
         if (!t.canStream || t.sourceId == 'offline' || t.sourceId == 'device' ||
             _downloadStore.saved.containsKey(t.uniqueKey) ||
             !RecentAudioCache.eligible(t.duration) || !seen.add(t.uniqueKey)) {
@@ -419,9 +497,13 @@ class PlayerController extends ChangeNotifier {
   Future<void> removeFromQueue(int index) async {
     if (index < 0 || index >= _queue.length) return;
     final removingCurrent = index == _currentIndex;
+    _excluded.add(_queue[index].uniqueKey);
+    _queueSession++;
     _queue.removeAt(index);
 
     if (_queue.isEmpty) {
+      _wantPlayback = false;
+      _cancelRecovery();
       _loadSessionId++;
       _isResolvingUrl = false;
       _currentIndex = -1;
@@ -448,6 +530,7 @@ class PlayerController extends ChangeNotifier {
     _audioHandler.syncQueueMetadata(_queue, _currentIndex);
     _syncUpNext();
     notifyListeners();
+    unawaited(_extendQueue());
   }
 
   void reorderQueue(int oldIndex, int newIndex) {
@@ -482,6 +565,8 @@ class PlayerController extends ChangeNotifier {
       _audioHandler.syncQueueMetadata(_queue, _currentIndex);
     } else {
       _queue.clear();
+      _wantPlayback = false;
+      _cancelRecovery();
       _loadSessionId++;
       _isResolvingUrl = false;
       _currentIndex = -1;
@@ -497,9 +582,15 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> togglePlayPause() async {
+    if (_retryTimer != null && !_audioHandler.isPlaying && !_isResolvingUrl) {
+      await _loadCurrentTrack(startPosition: _lastProgress, forceRefreshUrl: true);
+      return;
+    }
     final track = currentTrack;
     if (track == null) return;
     if (_isResolvingUrl) {
+      _wantPlayback = false;
+      _cancelRecovery();
       _loadSessionId++;
       _isResolvingUrl = false;
       _isBuffering = false;
@@ -533,6 +624,8 @@ class PlayerController extends ChangeNotifier {
     final clamped = maxDur > Duration.zero && target > maxDur
         ? maxDur
         : (target < Duration.zero ? Duration.zero : target);
+    _lastProgress = clamped;
+    if (_retryTimer != null) _scheduleRecovery(soon: true);
     _position = clamped;
     notifyListeners();
     _seeks++;
@@ -549,12 +642,14 @@ class PlayerController extends ChangeNotifier {
   String? _relatedSeed;
   int _queueSession = 0;
   int _autoAdded = 0;
+  final _excluded = <String>{};
   bool _autoFill = true;
 
   /// Call whenever the listener replaces the queue.
   void _startQueueSession({required bool autoFill}) {
     _queueSession++;
     _autoAdded = 0;
+    _excluded.clear();
     _autoFill = autoFill;
   }
   final _relatedSongs = RelatedSongs();
@@ -615,6 +710,7 @@ class PlayerController extends ChangeNotifier {
       void add(Track track) {
         if (!track.canStream && track.sourceId != 'offline') return;
         if (_autoAdded >= _maxAutoAdded || !track.fitsSuggestions) return;
+        if (_excluded.contains(track.uniqueKey)) return;
         if (_queue.any((t) => RelatedSongs.sameSong(t, track))) return;
         _queue.add(track);
         added++;
@@ -671,9 +767,8 @@ class PlayerController extends ChangeNotifier {
 
     int nextIndex;
     if (_shuffleEnabled && _queue.length > 1) {
-      do {
-        nextIndex = _random.nextInt(_queue.length);
-      } while (nextIndex == _currentIndex);
+      nextIndex = _shuffleOrder().removeAt(0);
+      _plannedAt = nextIndex;
     } else if (_currentIndex < _queue.length - 1) {
       nextIndex = _currentIndex + 1;
     } else if (_repeatMode == RepeatModeOption.all) {
@@ -769,6 +864,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _handleTrackCompleted() async {
+    _setIntent(false);
     _checkpoint(Duration.zero, finished: true);
     if (_queue.isEmpty) return;
     if (_repeatMode == RepeatModeOption.one) {
@@ -803,11 +899,19 @@ class PlayerController extends ChangeNotifier {
     Duration startPosition = Duration.zero,
     bool autoSkipOnFailure = false,
     int skippedCount = 0,
+    bool recovering = false,
   }) async {
     final track = currentTrack;
     if (track == null) return;
 
+    _cancelRecovery();
+    _wantPlayback = true;
+    if (!recovering) _attempts = 0;
+    _attemptStart = _lastProgress = startPosition;
+    _activeResolvedUrl = null;
+    final alreadyRecorded = recovering && _recorded == _loadSessionId;
     final session = ++_loadSessionId;
+    if (alreadyRecorded) _recorded = session;
     unawaited(_extendQueue());
     _lastError = null;
     _isPlaying = false;
@@ -867,6 +971,7 @@ class PlayerController extends ChangeNotifier {
     if (session != _loadSessionId) return;
     if (!isOnline) {
       _isResolvingUrl = false;
+      _scheduleRecovery();
       _emitError(const NoInternetException(), track);
       return;
     }
@@ -939,6 +1044,7 @@ class PlayerController extends ChangeNotifier {
       if (played) {
         _activeResolvedUrl = resolved;
         _isResolvingUrl = false;
+        if (_isBuffering) _watchStall();
         _recordIfReady();
         _syncUpNext();
         notifyListeners();
@@ -962,6 +1068,14 @@ class PlayerController extends ChangeNotifier {
         return;
       }
 
+      if (!local && _transient(mapped) &&
+          (recovering || mapped is NoInternetException || mapped is ServerException ||
+           !_networkService.isOnline)) {
+        _isResolvingUrl = false;
+        _scheduleRecovery();
+        _emitError(mapped, track);
+        return;
+      }
       // Skip unavailable tracks automatically when advancing through a queue.
       final canAutoSkip = autoSkipOnFailure &&
           mapped is! NoInternetException &&
@@ -1010,15 +1124,105 @@ class PlayerController extends ChangeNotifier {
     return false;
   }
 
+  Timer? _retryTimer;
+  Timer? _stallTimer;
+  bool _wantPlayback = false;
+  int _recoveryEpoch = 0;
+  int _offlineChecks = 0;
+  int _attempts = 0;
+  Duration _lastProgress = Duration.zero;
+  Duration _attemptStart = Duration.zero;
+
+  void _cancelRecovery() {
+    _recoveryEpoch++;
+    _offlineChecks = 0;
+    _retryTimer?.cancel();
+    _stallTimer?.cancel();
+    _retryTimer = null;
+    _stallTimer = null;
+  }
+
+  void _setIntent(bool play) {
+    _wantPlayback = play;
+    if (!play) {
+      _cancelRecovery();
+      if (_isResolvingUrl && _attempts > 0) {
+        _loadSessionId++;
+        _isResolvingUrl = false;
+        _isBuffering = false;
+        _isPlaying = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  bool _transient(AppException e) =>
+      e is NoInternetException || e is ExpiredUrlException ||
+      (e is ServerException && e.statusCode != 429) ||
+      e is PlaybackException ||
+      (!_networkService.isOnline && e is LoadingFailureException);
+
+  void _watchStall() {
+    if (_stallTimer != null || _retryTimer != null) return;
+    final session = _loadSessionId;
+    final before = _lastProgress;
+    _stallTimer = Timer(const Duration(seconds: 12), () {
+      _stallTimer = null;
+      if (_closed || !_wantPlayback || session != _loadSessionId ||
+          _activeResolvedUrl == null || _isResolvingUrl) return;
+      if (_lastProgress == before && (_isBuffering || !_isPlaying || !_networkService.isOnline)) {
+        _scheduleRecovery();
+      } else if (_isBuffering || !_isPlaying || !_networkService.isOnline) {
+        _watchStall();
+      }
+    });
+  }
+
+  void _scheduleRecovery({bool soon = false}) {
+    final track = currentTrack;
+    if (_closed || !_wantPlayback || track == null || _isResolvingUrl ||
+        track.sourceId == 'offline' || track.sourceId == 'device' ||
+        _attempts >= 5 || (_retryTimer != null && !soon)) return;
+    final session = _loadSessionId;
+    _retryTimer?.cancel();
+    final epoch = ++_recoveryEpoch;
+    final before = _lastProgress;
+    final seconds = soon ? 1 : min(32, 2 << max(_attempts, _offlineChecks));
+    _retryTimer = Timer(Duration(seconds: seconds), () async {
+      _retryTimer = null;
+      bool valid() => !_closed && _wantPlayback && !_isResolvingUrl &&
+          epoch == _recoveryEpoch && before == _lastProgress &&
+          session == _loadSessionId && identical(track, currentTrack);
+      if (!valid()) return;
+      final online = await _networkService.checkOnline()
+          .timeout(const Duration(seconds: 6), onTimeout: () => false);
+      if (!valid()) return;
+      if (!online) {
+        _offlineChecks = min(4, _offlineChecks + 1);
+        _scheduleRecovery();
+        return;
+      }
+      _attempts++;
+      try {
+        await _loadCurrentTrack(forceRefreshUrl: true,
+            startPosition: _lastProgress, recovering: true);
+      } catch (error) {
+        if (!_closed && _wantPlayback && identical(track, currentTrack) &&
+            _loadSessionId == session + 1) {
+          _emitError(mapToAppException(error), track);
+        }
+      }
+    });
+  }
+
   void _handleBackgroundPlaybackError(Object error) {
+    if (_closed || _isResolvingUrl || !_wantPlayback) return;
     final track = currentTrack;
     final mapped = mapToAppException(error);
-    if (mapped is ExpiredUrlException && track != null) {
-      _loadCurrentTrack(
-        forceRefreshUrl: true,
-        startPosition: _position,
-      );
-      return;
+    if (_activeResolvedUrl != null && _transient(mapped)) {
+      _scheduleRecovery();
+    } else {
+      _cancelRecovery();
     }
     _isPlaying = false;
     _emitError(mapped, track);
@@ -1063,6 +1267,9 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    _loadSessionId++;
+    _cancelRecovery();
+    MusicAudioHandler.recoveryIntent[_audioHandler] = null;
     resumeChanges.dispose();
     _networkChanges?.cancel();
     _downloadStore.removeListener(_downloadsChanged);

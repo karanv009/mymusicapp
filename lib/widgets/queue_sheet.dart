@@ -112,10 +112,15 @@ class _QueuePage extends StatelessWidget {
                                     style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
                                 if (!current)
                                   IconButton(
-                                    visualDensity: VisualDensity.compact,
+                                    constraints: const BoxConstraints.tightFor(width: 46, height: 48),
                                     tooltip: 'Remove from queue',
-                                    onPressed: () => player.removeFromQueue(index),
-                                    icon: const Icon(Icons.close_rounded, size: 17)),
+                                    onPressed: () {
+                                      if (identical(queue, player.queue) &&
+                                          index != player.currentIndex) {
+                                        player.removeFromQueue(index);
+                                      }
+                                    },
+                                    icon: const Icon(Icons.remove_circle_outline_rounded, size: 21)),
                                 ReorderableDragStartListener(
                                   index: index,
                                   child: const SizedBox(width: 36, height: 44,

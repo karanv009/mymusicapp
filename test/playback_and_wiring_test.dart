@@ -126,6 +126,7 @@ class _ThresholdAudioHandler extends Fake implements MusicAudioHandler {
 
   final _fakePlayer = _FakePlayer();
   final loadedTrackIds = <String>[];
+  final loadedOffsets = <Duration>[];
   final seeks = <Duration>[];
 
   @override
@@ -175,6 +176,7 @@ class _ThresholdAudioHandler extends Fake implements MusicAudioHandler {
     Duration startPosition = Duration.zero,
   }) async {
     loadedTrackIds.add(track.id);
+    loadedOffsets.add(startPosition);
   }
 
   @override
@@ -212,6 +214,40 @@ void main() {
     duration: Duration(seconds: 210),
     sourcePageUrl: 'https://www.youtube.com/watch?v=vidBBBBBBB2',
   );
+
+  for (final cancel in [false, true]) {
+    test('network retry preserves position, user pause cancels: $cancel', () async {
+      SharedPreferences.setMockInitialValues({});
+      final handler = _ThresholdAudioHandler();
+      final network = _StubNetwork();
+      final player = PlayerController(
+        audioHandler: handler,
+        sourceRegistry: AudioSourceRegistry(sources: [_MockAudioSource()]),
+        storage: await StorageService.create(),
+        networkService: network,
+      );
+      addTearDown(() async {
+        player.dispose();
+        await handler.close();
+        await network.dispose();
+      });
+      await player.playQueue([trackA, trackB], autoFill: false);
+      await player.removeFromQueue(1);
+      expect(player.currentTrack, same(trackA));
+      expect(player.queue, [trackA]);
+      expect(handler.loadedTrackIds, [trackA.id]);
+      handler.stateController.add(ja.PlayerState(true, ja.ProcessingState.ready));
+      handler.positionController.add(const Duration(seconds: 37));
+      network.online = false;
+      handler.onPlaybackError!(const NoInternetException());
+      if (cancel) MusicAudioHandler.recoveryIntent[handler]!.call(false);
+      network.online = true;
+      await Future<void>.delayed(const Duration(milliseconds: 2600));
+      expect(handler.loadedTrackIds.length, cancel ? 1 : 2);
+      if (!cancel) expect(handler.loadedOffsets.last, const Duration(seconds: 37));
+      expect(player.currentTrack, same(trackA));
+    });
+  }
 
   group('Previous-track threshold consistency (single 5s source of truth)', () {
     test('PlayerController uses MusicAudioHandler.skipToPreviousThreshold (5s)',
@@ -452,7 +488,7 @@ void main() {
       await tester.tap(find.text('Downloads'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Refresh device audio'), findsOneWidget);
+      expect(find.byTooltip('Refresh device audio'), findsOneWidget);
       expect(find.text('On this device'), findsOneWidget);
 
       await tester.tap(find.text('Playlists'));

@@ -800,71 +800,13 @@ class OfflineFilesSliver extends StatefulWidget {
 }
 
 class _OfflineFilesState extends State<OfflineFilesSliver> {
-  String? message;
   @override
   void initState() {
     super.initState();
     unawaited(offlineDownloads.ready);
   }
 
-  Future<void> remove(Track track) async {
-    final scope = AppScope.of(context);
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete offline copy?'),
-        content: Text(
-          '${track.title} will also be removed from favourites, playlists and the queue. If this is the current song, the queue will be cleared.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (yes != true || !mounted) return;
-    try {
-      final player = scope.player;
-      if (player.currentTrack?.uniqueKey == track.uniqueKey) {
-        await player.clearQueue(keepCurrent: false);
-      } else {
-        for (var i = player.queue.length - 1; i >= 0; i--) {
-          if (player.queue[i].uniqueKey == track.uniqueKey) {
-            await player.removeFromQueue(i);
-          }
-        }
-      }
-      if (kIsWeb) {
-        offlineDownloads.demo.remove(track.uniqueKey);
-        offlineDownloads.notifySaved();
-        return;
-      }
-      final file = File.fromUri(Uri.parse(track.id));
-      await file.delete();
-      offlineDownloads.notifySaved();
-      final info = File('${file.path}.json');
-      if (await info.exists()) await info.delete();
-      await scope.library.removePlay(track);
-      if (scope.library.isLiked(track)) await scope.library.toggleLike(track);
-      for (final list in scope.library.userPlaylists) {
-        if (list.tracks.any((t) => t.uniqueKey == track.uniqueKey)) {
-          await scope.library.removeTrackFromPlaylist(list.id, track);
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(
-          () => message = 'Could not finish removing the download: $e',
-        );
-      }
-    }
-  }
+  Future<void> remove(Track track) => confirmKhayaalRemoval(context, track);
 
   @override
   Widget build(BuildContext context) {
@@ -876,7 +818,6 @@ class _OfflineFilesState extends State<OfflineFilesSliver> {
         builder: (context, _) => Column(children: [
           if (offlineDownloads.error != null)
             ListTile(title: Text(offlineDownloads.error!)),
-          if (message != null) ListTile(title: Text(message!)),
           for (final job in offlineDownloads.jobs.values)
             ListTile(
               key: ValueKey(job.track.uniqueKey),
@@ -938,3 +879,64 @@ class _OfflineFilesState extends State<OfflineFilesSliver> {
     ]);
   }
 }
+
+  Future<void> confirmKhayaalRemoval(BuildContext context, Track track, {bool fromVoice = false}) async {
+    final scope = AppScope.of(context);
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete offline copy?'),
+        content: Text(
+          fromVoice
+              ? 'Delete the downloaded copy of ${track.title}? Its offline entries in favourites, playlists and queue will be removed. Playback may advance.'
+              : '${track.title} will also be removed from favourites, playlists and the queue. If this is the current song, the queue will be cleared.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !context.mounted) return;
+    try {
+      final player = scope.player;
+      if (!fromVoice && player.currentTrack?.uniqueKey == track.uniqueKey) {
+        await player.clearQueue(keepCurrent: false);
+      } else {
+        for (var i = player.queue.length - 1; i >= 0; i--) {
+          if (player.queue[i].uniqueKey == track.uniqueKey) {
+            await player.removeFromQueue(i);
+          }
+        }
+      }
+      if (kIsWeb) {
+        offlineDownloads.demo.remove(track.uniqueKey);
+        offlineDownloads.notifySaved();
+        return;
+      }
+      final file = File.fromUri(Uri.parse(track.id));
+      await file.delete();
+      offlineDownloads.notifySaved();
+      final info = File('${file.path}.json');
+      if (await info.exists()) await info.delete();
+      await scope.library.removePlay(track);
+      if (scope.library.isLiked(track)) await scope.library.toggleLike(track);
+      for (final list in scope.library.userPlaylists) {
+        if (list.tracks.any((t) => t.uniqueKey == track.uniqueKey)) {
+          await scope.library.removeTrackFromPlaylist(list.id, track);
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not finish removing the download: $e')),
+        );
+      }
+    }
+  }

@@ -4,6 +4,7 @@ import '../core/theme/app_theme.dart';
 import '../screens/search_screen.dart';
 import '../screens/settings_screen.dart';
 import 'mini_player.dart';
+import '../voice/sheet.dart';
 
 /// MainShell owns the controller; nested pages return to its existing tabs.
 class KhayaalNavigation {
@@ -50,6 +51,11 @@ class KhayaalHeader extends StatelessWidget {
           fit: BoxFit.scaleDown, child: KhayaalWordmark(),
         ))),
         const SizedBox(width: 8),
+        _HeaderButton(
+          icon: Icons.mic_rounded, label: 'Voice commands',
+          onPressed: () => openVoice(context),
+        ),
+        const SizedBox(width: 6),
         _HeaderButton(
           icon: Icons.search_rounded, label: 'Search',
           onPressed: searchOpen ? null : () => Navigator.push(context,

@@ -9,6 +9,7 @@ import '../models/artist.dart';
 import '../models/playback_error.dart';
 import '../models/track.dart';
 import '../widgets/artwork_image.dart';
+import '../widgets/album_backdrop.dart';
 import '../widgets/offline_files.dart';
 import '../widgets/playlist_picker_sheet.dart';
 import '../widgets/queue_sheet.dart';
@@ -72,8 +73,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // This route deliberately has no KhayaalPage header, tabs or mini player.
     return Scaffold(
       backgroundColor: AppTheme.background,
-      body: DecoratedBox(
-        decoration: const BoxDecoration(gradient: AppTheme.heroGradient),
+      body: ListenableBuilder(
+        listenable: player,
+        builder: (_, child) => AlbumBackdrop(
+          url: player.currentTrack?.artworkUrl, child: child!),
+
         child: SafeArea(
           child: SelectedListenableBuilder<(Track?, bool, PlaybackError?)>(
             listenable: Listenable.merge([player, scope.library]),
