@@ -147,19 +147,28 @@ class _HomeScreenState extends State<HomeScreen> {
                     style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
                 ))
               else
-                SliverToBoxAdapter(child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: LayoutBuilder(builder: (context, box) {
-                    final columns = box.maxWidth < 300 || MediaQuery.textScalerOf(context).scale(14)>18 ? 1 : 2;
-                    return Wrap(spacing: 10, runSpacing: 6, children: [
-                      for (final track in recent.take(6))
-                        SizedBox(width: (box.maxWidth - (columns-1)*10)/columns,
-                          child: _RecentCard(track: track,
-                            onTap: () => scope.player.playTrack(track, contextQueue: recent, autoFill: true),
-                            onRemove: () => scope.library.removePlay(track))),
-                    ]);
-                  }),
-                )),
+                SliverToBoxAdapter(child: LayoutBuilder(builder: (context, box) {
+                  final side = (box.maxWidth * .385).clamp(122.0, 178.0).toDouble();
+                  final scale = MediaQuery.textScalerOf(context);
+                  return SizedBox(
+                    height: side + 28 + 1.6 * (scale.scale(15) + scale.scale(13)),
+                    child: ListView.separated(
+                      key: const PageStorageKey('recent-horizontal'),
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      itemCount: recent.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 14),
+                      itemBuilder: (_, i) {
+                        final track = recent[i];
+                        return SizedBox(width: side, child: _RecentCard(
+                          track: track, side: side,
+                          onTap: () => scope.player.playTrack(track, contextQueue: recent, autoFill: true),
+                          onRemove: () => scope.library.removePlay(track),
+                        ));
+                      },
+                    ),
+                  );
+                })),
               const SliverToBoxAdapter(child: ListeningHome()),
               if (home.isLoading && home.isEmpty)
                 const SliverToBoxAdapter(child: Padding(
@@ -245,41 +254,47 @@ class _FeedHeading extends StatelessWidget {
 }
 
 class _RecentCard extends StatelessWidget {
-  const _RecentCard({required this.track, required this.onTap, required this.onRemove});
+  const _RecentCard({required this.track, required this.side, required this.onTap, required this.onRemove});
   final Track track;
+  final double side;
   final VoidCallback onTap;
   final VoidCallback onRemove;
+
   @override
   Widget build(BuildContext context) => Material(
     color: Colors.transparent,
-    child: InkWell(borderRadius: BorderRadius.circular(10), onTap: onTap,
-      onLongPress: () => showTrackOptionsSheet(context,track:track),
-      child: Padding(padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(children: [
-          ArtworkImage(imageUrl:track.artworkUrl,width:44,height:44,borderRadius:8),
-          const SizedBox(width:7),
-          Expanded(child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text(track.title,maxLines:1,overflow:TextOverflow.ellipsis,
-              style:AppTheme.songTitle.copyWith(fontSize:14)),
-            const SizedBox(height:4),
-            Text(track.artistName,maxLines:1,overflow:TextOverflow.ellipsis,
-              style:AppTheme.songDetails.copyWith(fontSize:12)),
-          ])),
-          SizedBox(width:32,child:PopupMenuButton<String>(
-            tooltip:'Track options',padding:EdgeInsets.zero,
-            icon:const Icon(Icons.more_vert,size:18),
-            onSelected:(v) {
-              if(v=='remove') {
+    child: InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      onLongPress: () => showTrackOptionsSheet(context, track: track),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Stack(children: [
+          ArtworkImage(imageUrl: track.artworkUrl, width: side, height: side, borderRadius: 14),
+          Positioned(top: 0, right: 0, child: PopupMenuButton<String>(
+            tooltip: 'Track options',
+            icon: const CircleAvatar(radius: 16, backgroundColor: Color(0x99000000),
+              child: Icon(Icons.more_horiz, color: Colors.white, size: 20)),
+            onSelected: (v) {
+              if (v == 'remove') {
                 onRemove();
               } else {
-                showTrackOptionsSheet(context,track:track);
+                showTrackOptionsSheet(context, track: track);
               }
             },
-            itemBuilder:(_)=>const [
-              PopupMenuItem(value:'options',child:Text('More options')),
-              PopupMenuItem(value:'remove',child:Text('Remove from history')),
-            ])),
-        ]))),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'options', child: Text('More options')),
+              PopupMenuItem(value: 'remove', child: Text('Remove from history')),
+            ],
+          )),
+        ]),
+        const SizedBox(height: 9),
+        Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: AppTheme.songTitle.copyWith(fontSize: 15, height: 1.3)),
+        const SizedBox(height: 3),
+        Text(track.artistName, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: AppTheme.songDetails.copyWith(fontSize: 13, height: 1.3)),
+      ]),
+    ),
   );
 }
 

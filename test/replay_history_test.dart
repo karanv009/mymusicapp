@@ -14,13 +14,13 @@ void main() {
         const Duration(minutes: 10, milliseconds: 1)), isFalse);
   });
 
-  test('History keeps the newest 100 unique songs', () {
+  test('History keeps the newest 50 unique songs', () {
     final songs = List.generate(105, (i) => Track(id: '$i', sourceId: 'catalog',
         title: 'Song $i', artistName: 'Artist'));
     final history = uniqueHistory([songs.last, ...songs]);
-    expect(history, hasLength(100));
+    expect(history, hasLength(50));
     expect(history.first.id, '104');
-    expect(history.last.id, '98');
+    expect(history.last.id, '48');
   });
 
   group('Temporary audio', () {

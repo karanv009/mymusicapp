@@ -1,3 +1,4 @@
+import '../voice/wake/hands_free.dart';
 import '../widgets/offline_files.dart' show recentAudio;
 import '../services/artwork_cache.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +25,7 @@ class SettingsScreen extends StatelessWidget {
             Expanded(child: Text('Settings', style: Theme.of(context).textTheme.headlineMedium)),
           ]),
           const SizedBox(height: 12),
+          const WakeSettings(),
           _SettingsCard(child: SelectedListenableBuilder<double>(
             listenable: scope.player,
             select: () => scope.player.volume,

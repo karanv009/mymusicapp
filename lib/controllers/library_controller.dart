@@ -40,6 +40,11 @@ class LibraryController extends ChangeNotifier {
     if (!demo) await _storage.saveQueries(queries);
   }
 
+  String? preferredVoice(String q) => _storage.preferredVoice(q);
+  Map<String,String> get voiceSkips => _storage.voiceSkips;
+  Future<void> preferVoice(String q, String id) =>
+      _storage.voiceRecord('voicePicks',q,id);
+
   int resumeMs(Track t) => _storage.resumeMs(t);
   List<Track> mixFor(int day) => _storage.mixFor(day);
   Map<String,int> get counts => _storage.counts;
@@ -98,6 +103,7 @@ class LibraryController extends ChangeNotifier {
   Future<MusicCollection> createPlaylist({
     required String name,
     String? description,
+    List<Track> initialTracks = const [],
   }) async {
     final cleanedName = name.trim();
     final playlist = MusicCollection(
@@ -109,12 +115,18 @@ class LibraryController extends ChangeNotifier {
       ownerName: 'You',
       isAlbum: false,
       isUserCreated: true,
-      tracks: const [],
-      trackCount: 0,
+      tracks: List.unmodifiable(initialTracks),
+      trackCount: initialTracks.length,
     );
     _userPlaylists.insert(0, playlist);
     notifyListeners();
-    await _storage.saveUserPlaylists(_userPlaylists);
+    try {
+      await _storage.saveUserPlaylists(_userPlaylists);
+    } catch (_) {
+      _userPlaylists.removeWhere((entry) => identical(entry, playlist));
+      notifyListeners();
+      rethrow;
+    }
     return playlist;
   }
 

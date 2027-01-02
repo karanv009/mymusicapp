@@ -101,7 +101,9 @@ jobs:
         run: flutter pub get
 
       - name: Build release APK
-        run: flutter build apk --release
+        env:
+          KHAYAAL_AI_URL: ${{ vars.KHAYAAL_AI_URL }}
+        run: flutter build apk --release --dart-define="KHAYAAL_AI_URL=$KHAYAAL_AI_URL"
 
       - name: Verify generated APK
         run: |

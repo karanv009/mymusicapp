@@ -19,5 +19,5 @@ List<Track> uniqueHistory(Iterable<Track> newestFirst) {
     final freshId = ids.add(id);
     final freshSong = songs.add(songIdentity(track));
     return freshId && freshSong;
-  }).take(100).toList();
+  }).take(50).toList();
 }

@@ -1,3 +1,4 @@
+import 'voice/wake/hands_free.dart';
 import 'package:flutter/material.dart';
 import 'controllers/app_scope.dart';
 import 'controllers/home_controller.dart';
@@ -42,7 +43,7 @@ class VelvetMusicApp extends StatelessWidget {
         themeMode: ThemeMode.dark,
         theme: AppTheme.darkTheme,
         darkTheme: AppTheme.darkTheme,
-        home: const MainShell(),
+        home: const WakeHost(child: MainShell()),
       ),
     );
   }

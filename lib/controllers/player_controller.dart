@@ -779,6 +779,15 @@ class PlayerController extends ChangeNotifier {
       return;
     }
 
+    final skipped = currentTrack;
+    if (skipped != null && nextIndex != _currentIndex &&
+        _position >= const Duration(seconds: 1) &&
+        _position < const Duration(seconds: 10) &&
+        skipped.duration > const Duration(seconds: 20)) {
+      final id = skipped.uniqueKey;
+      final n = int.tryParse(_storage.voiceSkips[id] ?? '') ?? 0;
+      unawaited(_storage.voiceRecord('voiceSkips', id, '${n + 1}'));
+    }
     _currentIndex = nextIndex;
     _audioHandler.syncQueueMetadata(_queue, _currentIndex);
     await _loadCurrentTrack(autoSkipOnFailure: _queue.length > 1);
@@ -837,6 +846,11 @@ class PlayerController extends ChangeNotifier {
     _audioHandler.setRepeatModeState(_toAudioServiceRepeat(_repeatMode));
     _syncUpNext();
     notifyListeners();
+  }
+
+  // Transient ducking must never overwrite the user's saved volume.
+  Future<void> wakeDuck(bool active) async {
+    if (!_closed) await _audioHandler.setPlayerVolume(active ? _volume * 0.18 : _volume);
   }
 
   Future<void> setVolume(double value) async {

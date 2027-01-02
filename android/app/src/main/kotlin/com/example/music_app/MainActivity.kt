@@ -19,6 +19,25 @@ class MainActivity : AudioServiceActivity() {
         private const val REQUEST_POST_NOTIFICATIONS = 1001
     }
 
+    private var wakePermission: MethodChannel.Result? = null
+    private var wakeVisible = false
+    private var wakeChannel: MethodChannel? = null
+    override fun onResume() {
+        super.onResume()
+        wakeVisible = true
+    }
+    override fun onPause() {
+        wakeVisible = false
+        super.onPause()
+    }
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == 8701) {
+            wakePermission?.success(results.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+            wakePermission = null
+        }
+    }
+
     private var voiceReply: MethodChannel.Result? = null
 
     private var pendingAudio: MethodChannel.Result? = null
@@ -48,6 +67,7 @@ class MainActivity : AudioServiceActivity() {
         if (requestCode == 8413) {
             val reply = voiceReply ?: return
             voiceReply = null
+            WakeService.current?.arm()
             val spoken = if (resultCode == RESULT_OK)
                 data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                     ?.firstOrNull { it.isNotBlank() } else null
@@ -88,6 +108,42 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        val wake = MethodChannel(messenger, "khayaal/wake")
+        wakeChannel = wake
+        WakeService.channel = wake
+        wake.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "allow" -> {
+                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            result.success(true)
+                        } else if (wakePermission != null || !wakeVisible) result.success(false)
+                        else {
+                            wakePermission = result
+                            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 8701)
+                        }
+                    }
+                    "start" -> {
+                        if (!wakeVisible || voiceReply != null ||
+                            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            result.success(false)
+                        } else {
+                            ContextCompat.startForegroundService(this, Intent(this, WakeService::class.java))
+                            result.success(true)
+                        }
+                    }
+                    "stop" -> {
+                        WakeService.current?.halt()
+                        stopService(Intent(this, WakeService::class.java))
+                        result.success(true)
+                    }
+                    "command" -> result.success(WakeService.current?.command() ?: false)
+                    "rearm" -> result.success(WakeService.current?.arm() ?: false)
+                    "status" -> result.success(WakeService.current != null)
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) { result.error("wake", e.javaClass.simpleName, null) }
+        }
         MethodChannel(messenger, "khayaal/storage").setMethodCallHandler { call, result ->
             if (call.method == "availableBytes") result.success(cacheDir.usableSpace)
             else result.notImplemented()
@@ -99,6 +155,7 @@ class MainActivity : AudioServiceActivity() {
             } else if (voiceReply != null) {
                 reply.error("busy", "Already listening", null)
             } else {
+                WakeService.current?.suspendMic()
                 voiceReply = reply
                 try {
                     val speech = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -111,6 +168,7 @@ class MainActivity : AudioServiceActivity() {
                     startActivityForResult(speech, 8413)
                 } catch (_: Exception) {
                     voiceReply = null
+                    WakeService.current?.arm()
                     reply.error("unavailable", "Voice recognition unavailable", null)
                 }
             }
@@ -157,6 +215,14 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        if (WakeService.channel === wakeChannel) {
+            WakeService.channel = null
+            WakeService.current?.halt()
+            stopService(Intent(this, WakeService::class.java))
+        }
+        wakeChannel?.setMethodCallHandler(null)
+        wakePermission?.success(false)
+        wakePermission = null
         newPipeBridge?.dispose()
         newPipeBridge = null
         audioEffects?.dispose()

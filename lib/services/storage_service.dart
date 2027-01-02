@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/music_collection.dart';
 import '../models/track.dart';
+import '../models/song_identity.dart';
 
 /// Local persistence for library data and user preferences.
 ///
@@ -41,8 +42,26 @@ class StorageService {
     await _prefs.setInt('mixDay', day);
   }
   Future<void> clearListening() async {
-    for (final key in ['mixCounts','mixTracks','mixDay','resumeId','resumeMs']) {
+    for (final key in ['voicePicks','voiceSkips','mixCounts','mixTracks','mixDay','resumeId','resumeMs']) {
       await _prefs.remove(key);
+    }
+  }
+
+  Map<String,String> _voiceMap(String key) {
+    try {
+      return Map<String,String>.from(jsonDecode(_prefs.getString(key) ?? '{}') as Map);
+    } catch (_) { return {}; }
+  }
+  String? preferredVoice(String query) => _voiceMap('voicePicks')[query];
+  Map<String,String> get voiceSkips => _voiceMap('voiceSkips');
+  Future<void> voiceRecord(String key,String id,String value) async {
+    try {
+      final map=_voiceMap(key)..remove(id);
+      map[id]=value;
+      while(map.length>100){map.remove(map.keys.first);}
+      await _prefs.setString(key,jsonEncode(map));
+    } catch (_) {
+      // A preference write must never interrupt music playback.
     }
   }
 
@@ -76,12 +95,12 @@ class StorageService {
   }
 
   List<String> loadQueries() => _prefs.getStringList('queries_v2') ?? [];
-  List<Track> loadRecent() => _loadTrackList('played_v2');
+  List<Track> loadRecent() => uniqueHistory(_loadTrackList('played_v2'));
   Future<void> saveQueries(List<String> values) async {
     await _prefs.setStringList('queries_v2', values);
   }
   Future<void> saveRecent(List<Track> values) =>
-      _saveTrackList('played_v2', values);
+      _saveTrackList('played_v2', uniqueHistory(values));
 
   List<Track> loadLikedTracks() => _loadTrackList(_likedTracksKey);
   Future<void> saveLikedTracks(List<Track> tracks) =>

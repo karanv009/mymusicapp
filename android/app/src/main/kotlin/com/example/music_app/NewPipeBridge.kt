@@ -415,6 +415,7 @@ class NewPipeBridge(
             "artist" to uploader,
             "artistUrl" to uploaderUrl,
             "duration" to durationSec,
+            "views" to item.viewCount.coerceAtLeast(0L),
             "thumbnail" to thumbnail,
             "videoUrl" to pageUrl,
             "webpageUrl" to pageUrl,

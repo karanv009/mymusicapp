@@ -20,11 +20,11 @@ void main() {
     final restored = LibraryController(storage);
     expect(restored.queries.length, 20);
     expect(restored.queries.first, 'song 20');
-    expect(restored.recent.length, 100);
-    expect(restored.recent.first.id, '2');
+    expect(restored.recent.length, 50);
+    expect(restored.recent.first.id, '52');
     await restored.removeQuery();
     expect(LibraryController(storage).queries, isEmpty);
-    expect(LibraryController(storage).recent, hasLength(100));
+    expect(LibraryController(storage).recent, hasLength(50));
     await restored.removePlay();
     expect(LibraryController(storage).recent, isEmpty);
   });

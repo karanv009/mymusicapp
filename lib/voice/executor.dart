@@ -42,6 +42,11 @@ class VoiceExecutor {
       return i;
     }
     final a=c.action;
+    if(a==ActionType.play && c.names.length==1){
+      final ok=await SongResolver(scope).direct(c.names.single,active);
+      if(!ok) throw const VoiceIssue('No matching song. Try the title and singer.');
+      return true;
+    }
     if(current==null && a!=ActionType.play && a!=ActionType.add) {
       throw const VoiceIssue('Play a song first.');
     }
@@ -63,7 +68,7 @@ class VoiceExecutor {
         final title=slot!=null ? 'Replace ${original[slot].title}?' :
             a==ActionType.add ? 'Add to queue?' : a==ActionType.insertNext ? 'Play next?' :
             'Play these songs and continue with recommendations?';
-        if(!await confirm(title,[
+        if((slot!=null || missing.isNotEmpty || songs.length>1) && !await confirm(title,[
           for(final t in songs) '${t.title} · ${t.artistName}',
           if(missing.isNotEmpty) 'Not found: ${missing.join(", ")}',
         ].join('\n\n'))) return false;

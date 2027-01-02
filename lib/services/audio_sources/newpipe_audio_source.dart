@@ -461,6 +461,7 @@ class NewPipeAudioSource implements AudioSource {
           artistId: artistUrl,
           artworkUrl: thumbnail,
           duration: Duration(seconds: durationSec < 0 ? 0 : durationSec),
+          playCount: (map['views'] as num?)?.toInt() ?? 0,
           isStreamable: true,
           isStreamGated: false,
           sourcePageUrl: videoUrl ?? 'https://www.youtube.com/watch?v=$videoId',
